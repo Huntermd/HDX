@@ -1,0 +1,26 @@
+# Visual Studio
+.vs/
+x64/
+x86/
+Debug/
+Release/
+ipch/
+out/
+
+# Build outputs
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.tlog
+*.lastbuildstate
+*.idb
+*.pch
+
+# User-specific settings
+*.user
+*.suo
+
+# Temporary files
+*.tmp
+*.bak
