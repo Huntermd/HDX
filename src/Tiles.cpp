@@ -361,12 +361,12 @@ bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it,bool* hfli
     // No matching tile exists.
     return true;
 }
-Tile applyHflip(Tile tile){
+Tile applyHflip(const Tile& tile){
     Tile tempTile = tile;
     for (int i = 0; i < 8; i++){
         for (int j = 7,k = 0; j >= 0 && k < 8; j--,k++){
-            tempTile.pixels[i*k+k] = tile.pixels[i*j+j];
-            tempTile.pixelsI[i * k + k] = tile.pixelsI[i * j + j];
+            tempTile.pixels[i*8+k] = tile.pixels[i*8+j];
+            tempTile.pixelsI[i * 8 + k] = tile.pixelsI[i * 8 + j];
         }
 
 
@@ -376,13 +376,13 @@ Tile applyHflip(Tile tile){
     return tempTile;
 }
 
-Tile applyVflip(Tile tile){
+Tile applyVflip(const Tile& tile){
     Tile tempTile = tile;
 
     for (int i = 0, j = 7; i < 8&& j >=0; i++,j--){
         for (int k = 0; k < 8;k++) {
-            tempTile.pixels[j*k+k] = tile.pixels[i*k+k];
-            tempTile.pixelsI[j * k + k] = tile.pixelsI[i*k+k];
+            tempTile.pixels[j*8+k] = tile.pixels[i*8+k];
+            tempTile.pixelsI[j * 8 + k] = tile.pixelsI[i*8+k];
         }
     }
 

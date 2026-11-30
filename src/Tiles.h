@@ -101,5 +101,5 @@ uint16_t bgr(Pixel rgb);
 double euclideanDistance3D(Pixel p1, Pixel p2);
 std::ofstream openBasicGraphF(std::string name);
 bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it, bool* hflip, bool* vflip, const std::unordered_set<Tile, TileHash>& tiles, const Tile& newTile);
-Tile applyHflip(Tile tile);
-Tile applyVflip(Tile tile);
+Tile applyHflip(const Tile& tile);
+Tile applyVflip(const Tile& tile);
