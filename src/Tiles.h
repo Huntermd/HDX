@@ -65,9 +65,14 @@ struct TileSet {
 	
 };
 
+struct tilePositon {
+	uint16_t tileNumber;
+	bool hflip, vflip;
+};
+
 struct TileMap {
 	TileSet tileset;
-	uint16_t* positions;
+	tilePositon* positions;
 	Centroid* palette;
 	std::string Name;
 	int width, height,channel,nextTileId;
@@ -95,3 +100,6 @@ uint8_t* TileSetToImageBuffer(
 uint16_t bgr(Pixel rgb);
 double euclideanDistance3D(Pixel p1, Pixel p2);
 std::ofstream openBasicGraphF(std::string name);
+bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it, bool* hflip, bool* vflip, const std::unordered_set<Tile, TileHash>& tiles, const Tile& newTile);
+Tile applyHflip(Tile tile);
+Tile applyVflip(Tile tile);

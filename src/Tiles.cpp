@@ -26,7 +26,7 @@ void initMap(TileMap* map, std::string name, int width, int height, int channel,
     int tileHeight = height / 8;
 
 	try {
-		map->positions = new uint16_t[tileWidth*tileHeight]();
+		map->positions = new tilePositon[tileWidth*tileHeight]();
 	}
 	catch (const std::bad_alloc& e) {
 		std::cerr << "File failed to allocate memory" << "\n";
@@ -180,18 +180,23 @@ TileMap createTileMap(
             newTile.Name = "Tile_" + std::to_string(map.nextTileId);
             newTile.tileId = map.nextTileId;// Just to determine and preserve the order of the tiles
             auto it = map.tileset.tiles.find(newTile); // to help us determine if the tileset contains the tile
-
-            if (it == map.tileset.tiles.end()) {
+            bool hflip,vflip;
+            
+            /*
+            I think around this area we could handle the flipping
+            So for postions we could just create a new struct to handle tileNumber and flags for flips
+            */
+            if (checkTile(it,&hflip,&vflip,map.tileset.tiles,newTile)) {
                 //If it doesn't contain said tile we just start add it into the tileset
                 uint16_t tileNumber = newTile.tileId;
-                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = tileNumber;
+                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = { tileNumber,hflip,vflip };
                 map.nextTileId++;
                 map.tileset.tiles.insert(newTile);
                 map.tileset.tilesAmount++;
             }
             else {
                 uint16_t tileNumber = it->tileId;
-                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = tileNumber;
+                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = { tileNumber,hflip,vflip };
             }
         }
     }
@@ -312,3 +317,77 @@ std::ofstream openBasicGraphF(std::string name){
     file << "   .align 2\n";
     return file;
 }
+
+bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it,bool* hflip,bool* vflip,const std::unordered_set<Tile, TileHash>& tiles,const Tile& newTile)
+{
+    *hflip = false;
+    *vflip = false;
+
+    // Exact duplicate already exists.
+    if (it != tiles.end())
+        return false;
+
+    // Check horizontal flip.
+    Tile hflipped = applyHflip(newTile);
+    auto hf = tiles.find(hflipped);
+
+    if (hf != tiles.end()) {
+        *hflip = true;
+        it = hf;
+        return false;
+    }
+
+    // Check vertical flip.
+    Tile vflipped = applyVflip(newTile);
+    auto vf = tiles.find(vflipped);
+
+    if (vf != tiles.end()) {
+        *vflip = true;
+        it = vf;
+        return false;
+    }
+
+    // Check horizontal and vertical flip.
+    Tile vhflipped = applyHflip(vflipped);
+    auto vhf = tiles.find(vhflipped);
+
+    if (vhf != tiles.end()) {
+        *hflip = true;
+        *vflip = true;
+        it = vhf;
+        return false;
+    }
+
+    // No matching tile exists.
+    return true;
+}
+Tile applyHflip(Tile tile){
+    Tile tempTile = tile;
+    for (int i = 0; i < 8; i++){
+        for (int j = 7,k = 0; j >= 0 && k < 8; j--,k++){
+            tempTile.pixels[i*k+k] = tile.pixels[i*j+j];
+            tempTile.pixelsI[i * k + k] = tile.pixelsI[i * j + j];
+        }
+
+
+
+
+    }
+    return tempTile;
+}
+
+Tile applyVflip(Tile tile){
+    Tile tempTile = tile;
+
+    for (int i = 0, j = 7; i < 8&& j >=0; i++,j--){
+        for (int k = 0; k < 8;k++) {
+            tempTile.pixels[j*k+k] = tile.pixels[i*k+k];
+            tempTile.pixelsI[j * k + k] = tile.pixelsI[i*k+k];
+        }
+    }
+
+
+    return tempTile;
+}
+
+

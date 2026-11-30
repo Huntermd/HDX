@@ -145,8 +145,13 @@ GBAOutput Scene::gbaData(){
                     screenBlock * 0x800 +
                     localIndex * 2;
 
-                uint16_t tileNumber =
+                const auto& position =
                     this->bgLayers[j].map.positions[y * tileWidth + x];
+
+                uint16_t tileNumber = position.tileNumber & 0x3FF;
+
+                tileNumber |= (static_cast<uint16_t>(position.hflip) << 10);
+                tileNumber |= (static_cast<uint16_t>(position.vflip) << 11);
 
                 data.vram[offset] = tileNumber & 0xFF;
                 data.vram[offset + 1] = tileNumber >> 8;
@@ -221,7 +226,7 @@ GBAOutput System::gbaData(){
                 localIndex * 2;
 
             uint16_t tileNumber =
-                this->bg[0].tilemap.positions[y * tileWidth + x];
+                this->bg[0].tilemap.positions[y * tileWidth + x].tileNumber;
 
             data.vram[offset] = tileNumber & 0xFF;
             data.vram[offset + 1] = tileNumber >> 8;
@@ -363,7 +368,7 @@ Background genBGNopalette(std::string path, bool is8pp, bool genSfiles, int bgNu
                         if (j != 0) {
                             outputFile << ",";
                         }
-                        uint16_t tileNumber = map.positions[y * tileWidth + x + j];
+                        uint16_t tileNumber = map.positions[y * tileWidth + x + j].tileNumber;
                         outputFile << "0x" << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << tileNumber;
 
 
