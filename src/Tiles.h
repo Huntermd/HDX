@@ -9,6 +9,7 @@
 
 struct Pixel {
 	uint8_t R, G, B;
+	uint8_t A = 255;
 };
 
 struct Centroid {
@@ -54,9 +55,6 @@ struct TileHash {
 	}
 };
 
-struct tilePosition {
-	int x, y, tileId;
-};
 
 struct TileSet {
 	std::unordered_set<Tile,TileHash> tiles;
@@ -82,14 +80,14 @@ struct TileMap {
 
 void initMap(TileMap* map, std::string name, int width, int height, int channel, const Centroid* centroids);
 Pixel* rawImageToPixelArray(const unsigned char* data, int width, int height);
-Centroid* createCentroids(const Pixel* pixels, int width, int height);
-int* createIndexedImage(const Pixel* pixels, int width, int height, const Centroid* centroids);
+Centroid* createCentroids(const Pixel* pixels, int width, int height, bool transparency);
+int* createIndexedImage(const Pixel* pixels, int width, int height, const Centroid* centroids, bool transparency);
 TileMap createTileMap(
 	const int* indexedImage,
 	const std::string& name,
 	int width,
 	int height,
-	int channels, const Centroid* centroids);
+	int channels, const Centroid* centroids,bool flip);
 uint8_t* TileSetToImageBuffer(
 	const TileSet& tileSet,
 	int tilesPerRow,
@@ -100,6 +98,6 @@ uint8_t* TileSetToImageBuffer(
 uint16_t bgr(Pixel rgb);
 double euclideanDistance3D(Pixel p1, Pixel p2);
 std::ofstream openBasicGraphF(std::string name);
-bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it, bool* hflip, bool* vflip, const std::unordered_set<Tile, TileHash>& tiles, const Tile& newTile);
+bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it, bool* hflip, bool* vflip, const std::unordered_set<Tile, TileHash>& tiles, const Tile& newTile, bool flip);
 Tile applyHflip(const Tile& tile);
 Tile applyVflip(const Tile& tile);

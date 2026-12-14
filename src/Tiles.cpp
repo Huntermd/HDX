@@ -35,31 +35,55 @@ void initMap(TileMap* map, std::string name, int width, int height, int channel,
 }
 
 Pixel* rawImageToPixelArray(const unsigned char* data, int width, int height) {
-    constexpr int CHANNELS = 3;
+    constexpr int CHANNELS = 4;
     int imageArraySize = width * height * CHANNELS;
     Pixel* pixelArray = new Pixel[width * height];
 
+    
+
     for (int i = 0, j = 0; i < imageArraySize; i += CHANNELS, j++) {
-        pixelArray[j] = Pixel{ data[i], data[i + 1], data[i + 2] };
+        pixelArray[j] = Pixel{ data[i], data[i + 1], data[i + 2],data[i+3]};
+
+      
     }
+
+    
 
     return pixelArray;
 }
 
-Centroid* createCentroids(const Pixel* pixels, int width, int height) {
+Centroid* createCentroids(const Pixel* pixels, int width, int height, bool transparency) {
+    int startIndex = transparency ? 1 : 0;
     constexpr int CENTROID_COUNT = 256;
     constexpr int MAX_ITERATIONS = 1;// These are temp values and should be adjusted in pratice
     int pixelCount = width * height;
     Centroid* centroids = new Centroid[CENTROID_COUNT]{};
 
+   
+
+    if (transparency) {
+        centroids[0].pixel = Pixel{ 0, 0, 0, 0 };
+    }
+
     // Initialize centroids randomly.
-    for (int i = 0; i < CENTROID_COUNT; i++) {
-        centroids[i].pixel = pixels[rand() % pixelCount];
+    std::vector<int> validPixels;
+
+    for (int i = 0; i < pixelCount; i++) {
+        if (!transparency || pixels[i].A != 0)
+            validPixels.push_back(i);
+    }
+
+    if (validPixels.empty())
+        return centroids;
+
+    for (int i = startIndex; i < CENTROID_COUNT; i++) {
+        centroids[i].pixel =
+            pixels[validPixels[rand() % validPixels.size()]];
     }
 
     for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
         // Clear accumulators.
-        for (int i = 0; i < CENTROID_COUNT; i++) {
+        for (int i = startIndex; i < CENTROID_COUNT; i++) {
             centroids[i].averageR = 0;
             centroids[i].averageG = 0;
             centroids[i].averageB = 0;
@@ -70,10 +94,13 @@ Centroid* createCentroids(const Pixel* pixels, int width, int height) {
         // Assign each pixel to its nearest centroid.
         for (int i = 0; i < pixelCount; i++) {
             Pixel p = pixels[i];
+            if (transparency && p.A == 0)
+                continue;
+
             double bestDistance = DBL_MAX;
             int bestCentroid = 0;
 
-            for (int j = 0; j < CENTROID_COUNT; j++) {
+            for (int j = startIndex; j < CENTROID_COUNT; j++) {
                 double distance = euclideanDistance3D(centroids[j].pixel, p);
 
                 if (distance < bestDistance) {
@@ -92,7 +119,7 @@ Centroid* createCentroids(const Pixel* pixels, int width, int height) {
         bool converged = true;
 
         // Recompute centroids.
-        for (int i = 0; i < CENTROID_COUNT; i++) {
+        for (int i = startIndex; i < CENTROID_COUNT; i++) {
             if (centroids[i].amountOfPixels == 0)
                 continue;
 
@@ -121,18 +148,23 @@ int* createIndexedImage(
     const Pixel* pixels,
     int width,
     int height,
-    const Centroid* centroids)
+    const Centroid* centroids, bool transparency)
 {
+    int startIndex = transparency ? 1 : 0;
     constexpr int CENTROID_COUNT = 256;
     int pixelCount = width * height;
     int* indexedImage = new int[pixelCount];
 
     for (int i = 0; i < pixelCount; i++) {
         Pixel pixel = pixels[i];
+        if (transparency && pixel.A == 0) {
+            indexedImage[i] = 0;
+            continue;
+        }
         double bestDistance = DBL_MAX;
         int bestCentroid = 0;
 
-        for (int j = 0; j < CENTROID_COUNT; j++) {
+        for (int j = startIndex; j < CENTROID_COUNT; j++) {
             double distance = euclideanDistance3D(centroids[j].pixel, pixel);
 
             if (distance < bestDistance) {
@@ -152,7 +184,7 @@ TileMap createTileMap(
     const std::string& name,
     int width,
     int height,
-    int channels, const Centroid* centroids)
+    int channels, const Centroid* centroids, bool flip)
 {
     TileMap map;
     initMap(&map, name, width, height, channels,centroids);
@@ -186,7 +218,7 @@ TileMap createTileMap(
             I think around this area we could handle the flipping
             So for postions we could just create a new struct to handle tileNumber and flags for flips
             */
-            if (checkTile(it,&hflip,&vflip,map.tileset.tiles,newTile)) {
+            if (checkTile(it,&hflip,&vflip,map.tileset.tiles,newTile,flip)) {
                 //If it doesn't contain said tile we just start add it into the tileset
                 uint16_t tileNumber = newTile.tileId;
                 map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = { tileNumber,hflip,vflip };
@@ -280,7 +312,7 @@ uint8_t* TileSetToImageBuffer(
                 if (channels == 4)
                 {
                     image[imageIndex + 3] =
-                        255;
+                        tile.pixelsI[localIndex] == 0 ? 0 : 255;
                 }
             }
         }
@@ -318,7 +350,7 @@ std::ofstream openBasicGraphF(std::string name){
     return file;
 }
 
-bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it,bool* hflip,bool* vflip,const std::unordered_set<Tile, TileHash>& tiles,const Tile& newTile)
+bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it,bool* hflip,bool* vflip,const std::unordered_set<Tile, TileHash>& tiles,const Tile& newTile, bool flip)
 {
     *hflip = false;
     *vflip = false;
@@ -326,6 +358,8 @@ bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it,bool* hfli
     // Exact duplicate already exists.
     if (it != tiles.end())
         return false;
+
+    if (!flip)return true;
 
     // Check horizontal flip.
     Tile hflipped = applyHflip(newTile);

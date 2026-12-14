@@ -53,11 +53,27 @@ public:
 	
 };
 
-struct Layer {
+struct LayerConfig {
+	bool colorQuantization= true;
+	bool indivisualTileFlip = true;
+	bool transpart = false;
+};
+
+class Layer {
+public:
 	TileMap map;
 	ROLE role;
-	int priority, postion;
+	int priority, postion,splitX,splitY;
 	bool isActive = false;
+	bool isSplit = false;
+
+	void loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority);
+	void split(int x, int y);
+	void updateLayerConfig(LayerConfig newConfig);
+	tilePositon* exportTileMap();
+	int getSpriteCount();
+private:
+	LayerConfig config;
 };
 
 class Scene {
@@ -66,6 +82,9 @@ public:
 	~Scene();
 	SYSTEMSUPPORTED currentSystemSupport;
 	void loadLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
+	void loadSpriteLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
+	void splitSprite(int layerRefrence,int x, int y);
+	Layer exportLayer(int layerRefrence, ROLE role);
 	GBAOutput gbaData();
 private:
 	Layer* spriteLayers;
@@ -73,5 +92,5 @@ private:
 	int bgLayerSize, spriteLayerSize;
 };
 
-Background genBGNopalette(std::string path, bool is8pp, bool genSfiles,int bgNum);
+
 
