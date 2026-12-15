@@ -390,3 +390,43 @@ int Layer::getSpriteCount(){
 
     return (map.width / splitX) * (map.height / splitY);
 }
+
+
+Bitmap::~Bitmap() {
+    delete[] pixels;
+    delete[] indexedPixels;
+    delete[] palette;
+}
+
+bool Bitmap::loadBitmap(const std::string& path) {
+    int channels;
+    int newWidth, newHeight;
+
+    unsigned char* data = stbi_load(
+        path.c_str(), &newWidth, &newHeight, &channels, 4
+    );
+
+    if (!data) {
+        std::cout << "Failed to load bitmap\n";
+        return false;
+    }
+
+    delete[] pixels;
+
+    width = newWidth;
+    height = newHeight;
+
+    pixels = rawImageToPixelArray(data, width, height);
+
+    stbi_image_free(data);
+
+    return true;
+}
+
+const Pixel* Bitmap::exportPixels() const {
+    return pixels;
+}
+
+int Bitmap::getPixelCount() const {
+    return width * height;
+}

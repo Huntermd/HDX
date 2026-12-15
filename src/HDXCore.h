@@ -76,6 +76,28 @@ private:
 	LayerConfig config;
 };
 
+class Bitmap {
+public:
+	int width, height;
+
+	Pixel* pixels = nullptr;
+	int* indexedPixels = nullptr;
+	Centroid* palette = nullptr;
+
+	bool isIndexed = false;
+
+	Bitmap() = default;
+	~Bitmap();
+
+	Bitmap(const Bitmap&) = delete;
+	Bitmap& operator=(const Bitmap&) = delete;
+
+	bool loadBitmap(const std::string& path);
+	const Pixel* exportPixels() const;
+	int getPixelCount() const;
+};
+
+
 class Scene {
 public:
 	Scene();
