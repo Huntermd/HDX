@@ -1,5 +1,4 @@
-﻿#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_WRITE_IMPLEMENTATION
+﻿
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -25,15 +24,95 @@ int main() {
     uint32_t frameBuffer[240 * 160] = {};
     ScanLine s;
 
-    vram = new uint8_t[96 * 1024]();
-    paletteRam = new uint8_t[1024]();
+    //vram = new uint8_t[96 * 1024]();
+    //paletteRam = new uint8_t[1024]();
    
-
     Scene scene;
-    scene.loadLayer(DATA_DIR "/rainbow.png",ROLE::BG,true,0,0);
-  
+    scene.loadSpriteLayer(DATA_DIR "/characters.png", ROLE::SPRITE, true, 0, 0);
     GBAOutput output = scene.gbaData();
-    
+
+    Layer spriteLayer = scene.exportLayer(0, ROLE::SPRITE);
+
+    int height = spriteLayer.map.height;
+    int width = spriteLayer.map.width;
+
+    int spriteWidth = 16;
+    int spriteHeight = 16;
+
+    spriteLayer.split(spriteWidth, spriteHeight);
+
+    tilePositon* sprites = spriteLayer.exportTileMap();
+
+    if (!sprites)
+        return 1;
+
+    int spriteCount = spriteLayer.getSpriteCount();
+
+    int tileWidth = spriteWidth / 8;
+    int tileHeight = spriteHeight / 8;
+    int tilesPerSprite = tileWidth * tileHeight;
+
+    for (int sp = 0; sp < spriteCount; sp++) {
+
+        unsigned char* buffer =
+            new unsigned char[spriteWidth * spriteHeight * 4] {};
+
+        tilePositon* sprite = &sprites[sp * tilesPerSprite];
+
+        for (int ty = 0; ty < tileHeight; ty++) {
+            for (int tx = 0; tx < tileWidth; tx++) {
+
+                tilePositon pos = sprite[ty * tileWidth + tx];
+
+                for (const auto& tile : spriteLayer.map.tileset.tiles) {
+
+                    if (tile.tileId != pos.tileNumber)
+                        continue;
+
+                    for (int y = 0; y < 8; y++) {
+                        for (int x = 0; x < 8; x++) {
+
+                            int px = pos.hflip ? 7 - x : x;
+                            int py = pos.vflip ? 7 - y : y;
+
+                            int paletteIndex = tile.pixelsI[py * 8 + px];
+
+                            auto& color = spriteLayer.map.palette[paletteIndex];
+
+                            int index = ((ty * 8 + y) * spriteWidth
+                                + (tx * 8 + x)) * 4;
+
+                            buffer[index] = color.pixel.R;
+                            buffer[index + 1] = color.pixel.G;
+                            buffer[index + 2] = color.pixel.B;
+                            buffer[index + 3] = color.pixel.A;
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        std::string imgPATH = DATA_DIR "/Sprite";
+        imgPATH += std::to_string(sp);
+        imgPATH += ".png";
+
+        stbi_write_png(
+            imgPATH.c_str(),
+            spriteWidth,
+            spriteHeight,
+            4,
+            buffer,
+            spriteWidth * 4
+        );
+
+        delete[] buffer;
+    }
+
+    delete[] sprites;
+
+    return 0;
     memcpy(vram, output.vram, sizeof(output.vram));
     memcpy(paletteRam, output.paletteRam, sizeof(output.paletteRam));
     

@@ -26,7 +26,7 @@ void initMap(TileMap* map, std::string name, int width, int height, int channel,
     int tileHeight = height / 8;
 
 	try {
-		map->positions = new uint16_t[tileWidth*tileHeight]();
+		map->positions = new tilePositon[tileWidth*tileHeight]();
 	}
 	catch (const std::bad_alloc& e) {
 		std::cerr << "File failed to allocate memory" << "\n";
@@ -35,31 +35,55 @@ void initMap(TileMap* map, std::string name, int width, int height, int channel,
 }
 
 Pixel* rawImageToPixelArray(const unsigned char* data, int width, int height) {
-    constexpr int CHANNELS = 3;
+    constexpr int CHANNELS = 4;
     int imageArraySize = width * height * CHANNELS;
     Pixel* pixelArray = new Pixel[width * height];
 
+    
+
     for (int i = 0, j = 0; i < imageArraySize; i += CHANNELS, j++) {
-        pixelArray[j] = Pixel{ data[i], data[i + 1], data[i + 2] };
+        pixelArray[j] = Pixel{ data[i], data[i + 1], data[i + 2],data[i+3]};
+
+      
     }
+
+    
 
     return pixelArray;
 }
 
-Centroid* createCentroids(const Pixel* pixels, int width, int height) {
+Centroid* createCentroids(const Pixel* pixels, int width, int height, bool transparency) {
+    int startIndex = transparency ? 1 : 0;
     constexpr int CENTROID_COUNT = 256;
     constexpr int MAX_ITERATIONS = 1;// These are temp values and should be adjusted in pratice
     int pixelCount = width * height;
     Centroid* centroids = new Centroid[CENTROID_COUNT]{};
 
+   
+
+    if (transparency) {
+        centroids[0].pixel = Pixel{ 0, 0, 0, 0 };
+    }
+
     // Initialize centroids randomly.
-    for (int i = 0; i < CENTROID_COUNT; i++) {
-        centroids[i].pixel = pixels[rand() % pixelCount];
+    std::vector<int> validPixels;
+
+    for (int i = 0; i < pixelCount; i++) {
+        if (!transparency || pixels[i].A != 0)
+            validPixels.push_back(i);
+    }
+
+    if (validPixels.empty())
+        return centroids;
+
+    for (int i = startIndex; i < CENTROID_COUNT; i++) {
+        centroids[i].pixel =
+            pixels[validPixels[rand() % validPixels.size()]];
     }
 
     for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
         // Clear accumulators.
-        for (int i = 0; i < CENTROID_COUNT; i++) {
+        for (int i = startIndex; i < CENTROID_COUNT; i++) {
             centroids[i].averageR = 0;
             centroids[i].averageG = 0;
             centroids[i].averageB = 0;
@@ -70,10 +94,13 @@ Centroid* createCentroids(const Pixel* pixels, int width, int height) {
         // Assign each pixel to its nearest centroid.
         for (int i = 0; i < pixelCount; i++) {
             Pixel p = pixels[i];
+            if (transparency && p.A == 0)
+                continue;
+
             double bestDistance = DBL_MAX;
             int bestCentroid = 0;
 
-            for (int j = 0; j < CENTROID_COUNT; j++) {
+            for (int j = startIndex; j < CENTROID_COUNT; j++) {
                 double distance = euclideanDistance3D(centroids[j].pixel, p);
 
                 if (distance < bestDistance) {
@@ -92,7 +119,7 @@ Centroid* createCentroids(const Pixel* pixels, int width, int height) {
         bool converged = true;
 
         // Recompute centroids.
-        for (int i = 0; i < CENTROID_COUNT; i++) {
+        for (int i = startIndex; i < CENTROID_COUNT; i++) {
             if (centroids[i].amountOfPixels == 0)
                 continue;
 
@@ -121,18 +148,23 @@ int* createIndexedImage(
     const Pixel* pixels,
     int width,
     int height,
-    const Centroid* centroids)
+    const Centroid* centroids, bool transparency)
 {
+    int startIndex = transparency ? 1 : 0;
     constexpr int CENTROID_COUNT = 256;
     int pixelCount = width * height;
     int* indexedImage = new int[pixelCount];
 
     for (int i = 0; i < pixelCount; i++) {
         Pixel pixel = pixels[i];
+        if (transparency && pixel.A == 0) {
+            indexedImage[i] = 0;
+            continue;
+        }
         double bestDistance = DBL_MAX;
         int bestCentroid = 0;
 
-        for (int j = 0; j < CENTROID_COUNT; j++) {
+        for (int j = startIndex; j < CENTROID_COUNT; j++) {
             double distance = euclideanDistance3D(centroids[j].pixel, pixel);
 
             if (distance < bestDistance) {
@@ -152,10 +184,16 @@ TileMap createTileMap(
     const std::string& name,
     int width,
     int height,
-    int channels, const Centroid* centroids)
+    int channels, const Centroid* centroids, bool flip, TileSet* globalTileSet)
 {
     TileMap map;
     initMap(&map, name, width, height, channels,centroids);
+
+    TileSet& activeTileSet = globalTileSet
+        ? *globalTileSet
+        : map.tileset;
+
+    int nextTileId = activeTileSet.tilesAmount;
 
     /*
     Pixels are 8x8 , so we need to increment and parse via 8s
@@ -180,18 +218,23 @@ TileMap createTileMap(
             newTile.Name = "Tile_" + std::to_string(map.nextTileId);
             newTile.tileId = map.nextTileId;// Just to determine and preserve the order of the tiles
             auto it = map.tileset.tiles.find(newTile); // to help us determine if the tileset contains the tile
-
-            if (it == map.tileset.tiles.end()) {
+            bool hflip,vflip;
+            
+            /*
+            I think around this area we could handle the flipping
+            So for postions we could just create a new struct to handle tileNumber and flags for flips
+            */
+            if (checkTile(it,&hflip,&vflip,map.tileset.tiles,newTile,flip)) {
                 //If it doesn't contain said tile we just start add it into the tileset
                 uint16_t tileNumber = newTile.tileId;
-                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = tileNumber;
+                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = { tileNumber,hflip,vflip };
                 map.nextTileId++;
                 map.tileset.tiles.insert(newTile);
                 map.tileset.tilesAmount++;
             }
             else {
                 uint16_t tileNumber = it->tileId;
-                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = tileNumber;
+                map.positions[(tileY / 8) * (width / 8) + (tileX / 8)] = { tileNumber,hflip,vflip };
             }
         }
     }
@@ -275,7 +318,7 @@ uint8_t* TileSetToImageBuffer(
                 if (channels == 4)
                 {
                     image[imageIndex + 3] =
-                        255;
+                        tile.pixelsI[localIndex] == 0 ? 0 : 255;
                 }
             }
         }
@@ -312,3 +355,79 @@ std::ofstream openBasicGraphF(std::string name){
     file << "   .align 2\n";
     return file;
 }
+
+bool checkTile(std::unordered_set<Tile, TileHash>::const_iterator& it,bool* hflip,bool* vflip,const std::unordered_set<Tile, TileHash>& tiles,const Tile& newTile, bool flip)
+{
+    *hflip = false;
+    *vflip = false;
+
+    // Exact duplicate already exists.
+    if (it != tiles.end())
+        return false;
+
+    if (!flip)return true;
+
+    // Check horizontal flip.
+    Tile hflipped = applyHflip(newTile);
+    auto hf = tiles.find(hflipped);
+
+    if (hf != tiles.end()) {
+        *hflip = true;
+        it = hf;
+        return false;
+    }
+
+    // Check vertical flip.
+    Tile vflipped = applyVflip(newTile);
+    auto vf = tiles.find(vflipped);
+
+    if (vf != tiles.end()) {
+        *vflip = true;
+        it = vf;
+        return false;
+    }
+
+    // Check horizontal and vertical flip.
+    Tile vhflipped = applyHflip(vflipped);
+    auto vhf = tiles.find(vhflipped);
+
+    if (vhf != tiles.end()) {
+        *hflip = true;
+        *vflip = true;
+        it = vhf;
+        return false;
+    }
+
+    // No matching tile exists.
+    return true;
+}
+Tile applyHflip(const Tile& tile){
+    Tile tempTile = tile;
+    for (int i = 0; i < 8; i++){
+        for (int j = 7,k = 0; j >= 0 && k < 8; j--,k++){
+            tempTile.pixels[i*8+k] = tile.pixels[i*8+j];
+            tempTile.pixelsI[i * 8 + k] = tile.pixelsI[i * 8 + j];
+        }
+
+
+
+
+    }
+    return tempTile;
+}
+
+Tile applyVflip(const Tile& tile){
+    Tile tempTile = tile;
+
+    for (int i = 0, j = 7; i < 8&& j >=0; i++,j--){
+        for (int k = 0; k < 8;k++) {
+            tempTile.pixels[j*8+k] = tile.pixels[i*8+k];
+            tempTile.pixelsI[j * 8 + k] = tile.pixelsI[i*8+k];
+        }
+    }
+
+
+    return tempTile;
+}
+
+
