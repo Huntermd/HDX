@@ -87,7 +87,7 @@ TileMap createTileMap(
 	const std::string& name,
 	int width,
 	int height,
-	int channels, const Centroid* centroids,bool flip);
+	int channels, const Centroid* centroids,bool flip, TileSet* globalTileSet = nullptr);
 uint8_t* TileSetToImageBuffer(
 	const TileSet& tileSet,
 	int tilesPerRow,

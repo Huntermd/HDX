@@ -1,19 +1,37 @@
-﻿# CMakeList.txt : Top-level CMake project file, do global configuration
-# and include sub-projects here.
-#
-cmake_minimum_required (VERSION 3.8)
+﻿cmake_minimum_required(VERSION 3.16)
 
-# Enable Hot Reload for MSVC compilers if supported.
+project(HDX LANGUAGES CXX)
 
+option(HDX_BUILD_DEV "Build HDX development executable" ON)
 
-project ("HDX")
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-add_executable (HDX "src/HDX.cpp" "src/HDX.h" "src/HDXCore.h" "src/HDXCore.cpp" "src/Tiles.h""src/Tiles.cpp")
-
-target_compile_definitions(HDX PRIVATE
-    DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+# HDX static library
+add_library(HDX STATIC
+    src/HDXCore.cpp
+    src/Tiles.cpp
+    src/stb.cpp
 )
-# Include sub-projec
+
+add_library(HDX::HDX ALIAS HDX)
+
+target_include_directories(HDX PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_features(HDX PUBLIC cxx_std_17)
+
+# Development executable
+if(HDX_BUILD_DEV)
+
+    add_executable(HDXDev
+        src/HDX.cpp
+    )
+
+    target_link_libraries(HDXDev PRIVATE HDX::HDX)
+
+    target_compile_definitions(HDXDev PRIVATE
+        DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    )
+
+    # Add existing SDL configuration here.
+
+endif()

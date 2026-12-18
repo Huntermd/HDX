@@ -184,10 +184,16 @@ TileMap createTileMap(
     const std::string& name,
     int width,
     int height,
-    int channels, const Centroid* centroids, bool flip)
+    int channels, const Centroid* centroids, bool flip, TileSet* globalTileSet)
 {
     TileMap map;
     initMap(&map, name, width, height, channels,centroids);
+
+    TileSet& activeTileSet = globalTileSet
+        ? *globalTileSet
+        : map.tileset;
+
+    int nextTileId = activeTileSet.tilesAmount;
 
     /*
     Pixels are 8x8 , so we need to increment and parse via 8s

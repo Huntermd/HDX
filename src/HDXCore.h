@@ -26,7 +26,8 @@ enum ROLE {
 	NOTHING,
 	SPRITE,
 	BG,
-	WINDOW
+	WINDOW,
+	BITMAP
 };
 
 
@@ -44,14 +45,7 @@ struct GBAOutput {
 	uint8_t registers[0x60] = {};
 };
 
-class System {
-public:
-	System();
-	SYSTEMSUPPORTED currentSystemSupport;
-	Background bg[4];
-	GBAOutput gbaData();
-	
-};
+
 
 struct LayerConfig {
 	bool colorQuantization= true;
@@ -59,15 +53,26 @@ struct LayerConfig {
 	bool transpart = false;
 };
 
+struct SceneConfig {
+	bool sharedPalette = false;
+	bool sharedTileSet = false;
+};
+
 class Layer {
 public:
-	TileMap map;
+	TileMap map{};
 	ROLE role;
 	int priority, postion,splitX,splitY;
 	bool isActive = false;
 	bool isSplit = false;
+	bool paletteLoaded = false;
+	bool is8bpp = true;
+	std::string sourcePath;
 
-	void loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority);
+	void reloadLayer(const Centroid* palette = nullptr);
+	bool usesTransparency() const;
+
+	void loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority, const Centroid* palette = nullptr);
 	void split(int x, int y);
 	void updateLayerConfig(LayerConfig newConfig);
 	tilePositon* exportTileMap();
@@ -78,13 +83,15 @@ private:
 
 class Bitmap {
 public:
-	int width, height;
+	int width = 0;
+	int height = 0;
+	bool isActive = false;
 
 	Pixel* pixels = nullptr;
 	int* indexedPixels = nullptr;
 	Centroid* palette = nullptr;
 
-	bool isIndexed = false;
+	
 
 	Bitmap() = default;
 	~Bitmap();
@@ -105,14 +112,97 @@ public:
 	SYSTEMSUPPORTED currentSystemSupport;
 	void loadLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
 	void loadSpriteLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
-	void splitSprite(int layerRefrence,int x, int y);
+	bool splitSprite(int layerRefrence,int x, int y);
 	Layer exportLayer(int layerRefrence, ROLE role);
 	GBAOutput gbaData();
+	void updateSceneConfig(SceneConfig newConfig);
+	void reloadPalette(ROLE role);
+
+	bool loadBitmap(std::string path, int index);
+
+	const Layer* getLayer(int index, ROLE role) const;
+	const Bitmap* getBitmap(int index) const;
+
+	int getLayerCount(ROLE role) const;
 private:
+	SceneConfig config;
+
+	Centroid* globalBGPalette = nullptr;
+	Centroid* globalSpritePalette = nullptr;
+	TileSet globalBGTileSet{};
+	TileSet globalSpriteTileSet{};
 	Layer* spriteLayers;
 	Layer* bgLayers;
+	Bitmap* bitmaps;
+	int bitmapLayerSize = 10;
 	int bgLayerSize, spriteLayerSize;
 };
 
 
+
+class System {
+public:
+	virtual ~System() = default;
+
+	virtual bool loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) = 0;
+
+	virtual bool validateScene() const = 0;
+
+	virtual void generateData() = 0;
+
+	virtual bool loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) = 0;
+
+	virtual bool loadBackground(
+		std::string path, int index
+	) = 0;
+
+	virtual bool loadSprite(
+		std::string path, int index
+	) = 0;
+
+
+	virtual bool splitSprite(
+		int index, int width, int height
+	) = 0;
+
+	const Scene& getScene() const {
+		return scene;
+	}
+protected:
+	Scene scene;
+};
+
+class GBA : public System {
+public:
+	GBA();
+
+
+	 bool loadBackground(
+		std::string path, int index
+	) override;
+
+	 bool loadSprite(
+		std::string path, int index
+	) override;
+
+
+	 bool splitSprite(
+		int index, int width, int height
+	) override;
+	
+	bool loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) override;
+	bool validateScene() const override;
+	void generateData() override;
+	const GBAOutput& getData() const;
+private:
+	GBAOutput data{};
+	int modeCheck();
+	bool loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) override;
+	bool validSpriteSize(int width, int height) const;
+	void generateBitmapData();
+	int mode = 0;
+	int bgLayerCount = 0;
+	int bitMapLayerCount = 0;
+
+};
 

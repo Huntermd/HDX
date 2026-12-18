@@ -2,9 +2,6 @@
 
 #include "HDXCore.h"
 
-System::System(){
-	this->currentSystemSupport = SYSTEMSUPPORTED::NONE;
-}
 
 Scene::Scene() {
     this->currentSystemSupport = SYSTEMSUPPORTED::NONE;
@@ -12,6 +9,7 @@ Scene::Scene() {
     this->bgLayerSize = 10;
     this->spriteLayers = new Layer[10]();
     this->spriteLayerSize = 10;
+    this->bitmaps = new Bitmap[bitmapLayerSize]();
 }
 
 Scene::~Scene(){
@@ -55,17 +53,39 @@ Scene::~Scene(){
         this->spriteLayers = nullptr;
     }
     
+    delete[] this->bitmaps;
+    this->bitmaps = nullptr;
+
+    delete[] globalBGPalette;
+    delete[] globalSpritePalette;
+
 }
 
 void Scene::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
-    if (layerRefrence >= this->bgLayerSize)return;
-    Layer* CurrentLayer = &this->bgLayers[layerRefrence];
-    if (!CurrentLayer->isActive) CurrentLayer->isActive = true;
-    CurrentLayer->role = role;
-    CurrentLayer->postion = layerRefrence;// Honestly can't remeber the reason for postion, maybe postion as bg position?
-    CurrentLayer->priority = priority;
+    if (layerRefrence < 0 ||layerRefrence >= bgLayerSize)
+        return;
 
-    CurrentLayer->loadLayer(path,role, is8bpp, layerRefrence, priority);
+    Layer* currentLayer = &bgLayers[layerRefrence];
+
+    currentLayer->loadLayer(
+        path,
+        role,
+        is8bpp,
+        layerRefrence,
+        priority,
+        config.sharedPalette ? globalBGPalette : nullptr
+    );
+
+    // First layer establishes the global palette.
+    if (config.sharedPalette && globalBGPalette == nullptr) {
+        globalBGPalette = new Centroid[256];
+
+        std::copy_n(
+            currentLayer->map.palette,
+            256,
+            globalBGPalette
+        );
+    }
 
 
 
@@ -73,24 +93,58 @@ void Scene::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrenc
 
 void Scene::loadSpriteLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
 
-    if (layerRefrence >= this->spriteLayerSize)return;
-    Layer* CurrentLayer = &this->spriteLayers[layerRefrence];
-    if (!CurrentLayer->isActive) CurrentLayer->isActive = true;
-    CurrentLayer->role = role;
-    CurrentLayer->postion = layerRefrence;// Honestly can't remeber the reason for postion, maybe postion as bg position?
-    CurrentLayer->priority = priority;
-    LayerConfig newConfig = { true,false,true };
-    CurrentLayer->updateLayerConfig(newConfig);
-    CurrentLayer->loadLayer(path, role, is8bpp, layerRefrence, priority);
+    if (layerRefrence < 0 ||
+        layerRefrence >= spriteLayerSize)
+        return;
+
+    Layer* currentLayer = &spriteLayers[layerRefrence];
+
+    LayerConfig newConfig = { true, false, true };
+
+    currentLayer->updateLayerConfig(newConfig);
+
+    currentLayer->loadLayer(
+        path,
+        role,
+        is8bpp,
+        layerRefrence,
+        priority,
+        config.sharedPalette ? globalSpritePalette : nullptr
+    );
+
+    if (config.sharedPalette && globalSpritePalette == nullptr) {
+        globalSpritePalette = new Centroid[256];
+
+        std::copy_n(
+            currentLayer->map.palette,
+            256,
+            globalSpritePalette
+        );
+    }
 }
 
-void Scene::splitSprite(int layerRefrence, int x, int y){
-    if (layerRefrence >= this->spriteLayerSize)return;
-    Layer* CurrentLayer = &this->spriteLayers[layerRefrence];
-    if (!CurrentLayer->isActive)return;
+bool Scene::splitSprite(int index, int x, int y) {
+    if (index < 0 || index >= spriteLayerSize)
+        return false;
 
-    CurrentLayer->split(x, y);
+    Layer& layer = spriteLayers[index];
 
+    if (!layer.isActive)
+        return false;
+
+    if (x <= 0 || y <= 0)
+        return false;
+
+    if (x % 8 != 0 || y % 8 != 0)
+        return false;
+
+    if (layer.map.width % x != 0 ||
+        layer.map.height % y != 0)
+        return false;
+
+    layer.split(x, y);
+
+    return true;
 }
 
 Layer Scene::exportLayer(int layerRefrence, ROLE role){
@@ -196,119 +250,95 @@ GBAOutput Scene::gbaData(){
     return data;
 }
 
-GBAOutput System::gbaData(){
-    GBAOutput data = {};
-    constexpr int paletteSize = 256;
-
-    for (int i = 0; i < paletteSize; i++) {
-        uint16_t color = bgr(this->bg[0].tilemap.palette[i].pixel);
-
-        data.paletteRam[i * 2] = color & 0xFF;
-        data.paletteRam[i * 2 + 1] = color >> 8;
-    }
 
 
-    for (const Tile& tile : this->bg[0].tilemap.tileset.tiles) {
-
-        uint32_t offset = TILESET_OFFSET + tile.tileId * TILE_SIZE;
-
-        for (int i = 0; i < TILE_SIZE; i++) {
-            data.vram[offset + i] =
-                static_cast<uint8_t>(tile.pixelsI[i]);
-        }
-    }
-
-    int tileHeight = this->bg[0].tilemap.height / 8;
-    int tileWidth = this->bg[0].tilemap.width / 8;
-
-    int blocksPerRow = (tileWidth + 31) / 32;
-
-    for (int y = 0; y < tileHeight; y++) {
-        for (int x = 0; x < tileWidth; x++) {
-
-            int screenBlock =
-                (y / 32) * blocksPerRow + (x / 32);
-
-            int localIndex =
-                (y % 32) * 32 + (x % 32);
-
-            uint32_t offset =
-                TILEMAP_OFFSET +
-                screenBlock * 0x800 +
-                localIndex * 2;
-
-            uint16_t tileNumber =
-                this->bg[0].tilemap.positions[y * tileWidth + x].tileNumber;
-
-            data.vram[offset] = tileNumber & 0xFF;
-            data.vram[offset + 1] = tileNumber >> 8;
-        }
-    }
-    uint8_t bgSize = (this->bg[0].tilemap.width > 256) | ((this->bg[0].tilemap.height > 256) << 1);
-
-    uint16_t bg0cnt =
-        (CHAR_BASE_BLOCK << 2) |
-        (1 << 7) |                  // 8bpp
-        (SCREEN_BASE_BLOCK << 8) |
-        (bgSize << 14);
-
-    data.registers[0x08] = bg0cnt & 0xFF;
-    data.registers[0x09] = bg0cnt >> 8;
-
-    uint16_t dispcnt =
-        (0 << 0) |  // BG Mode 0
-        (1 << 8);   // Enable BG0
-
-    data.registers[0x00] = dispcnt & 0xFF;
-    data.registers[0x01] = dispcnt >> 8;
-
-
-    return data;
-}
-
-
-void Layer::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
-
+void Layer::loadLayer(
+    std::string path,
+    ROLE role,
+    bool is8bpp,
+    int layerRefrence,
+    int priority,
+    const Centroid* palette
+) {
     int width, height, channels;
-    // Load image data into a buffer (unsigned char*)
 
-    size_t pos = path.find_last_of("/\\");
-    unsigned char* data = stbi_load(path.c_str(), &width, &height, &channels, 4);
+    unsigned char* data = stbi_load(
+        path.c_str(), &width, &height, &channels, 4
+    );
 
-    std::string file = (pos == std::string::npos) ? path : path.substr(pos + 1);
-    size_t Dotpos = file.find_last_of(".");
-    std::string name = (Dotpos == std::string::npos) ? file : file.substr(0, Dotpos);
-    if (data) {
-        //Loads an tempory pixel array that makes it easier to handle color quantization
-        Pixel* tempArray = rawImageToPixelArray(data, width, height);
-
-        stbi_image_free(data);
-        //Running color quantization with k-means and storing the palette
-        Centroid* centroids = createCentroids(tempArray, width, height,this->config.transpart);
-
-        //This creates an indexed array linking to the palette address
-        int* indexedImage = createIndexedImage(tempArray, width, height, centroids, this->config.transpart);
-
-        delete[] tempArray;
-        //Creates the final tilemap
-        TileMap map = createTileMap(indexedImage, name, width, height, 4, centroids,this->config.indivisualTileFlip);
-
-        this->map = map;
-        std::cout << "Tileset size: " << this->map.tileset.tiles.size() << "\n";
-        delete[] indexedImage;
-
-        //delete[] centroids;
-        //delete[] map.positions;
-
-        return;
-    }
-    else {
-        // Handle error
+    if (!data) {
         std::cout << "Didn't load png\n";
         exit(1);
     }
-}
 
+    // Current tile generation requires multiples of 8.
+    if (width % 8 != 0 || height % 8 != 0) {
+        stbi_image_free(data);
+        std::cout << "Invalid tile dimensions\n";
+        exit(1);
+    }
+
+    this->sourcePath = path;
+    this->role = role;
+    this->is8bpp = is8bpp;
+    this->postion = layerRefrence;
+    this->priority = priority;
+
+    size_t pos = path.find_last_of("/\\");
+
+    std::string file =
+        (pos == std::string::npos)
+        ? path : path.substr(pos + 1);
+
+    size_t dotPos = file.find_last_of(".");
+
+    std::string name =
+        (dotPos == std::string::npos)
+        ? file : file.substr(0, dotPos);
+
+    Pixel* tempArray =
+        rawImageToPixelArray(data, width, height);
+
+    stbi_image_free(data);
+
+    Centroid* generatedPalette = nullptr;
+
+    // Only generate centroids if no palette was provided.
+    if (palette == nullptr) {
+        generatedPalette = createCentroids(
+            tempArray, width, height, config.transpart
+        );
+
+        palette = generatedPalette;
+    }
+
+    int* indexedImage = createIndexedImage(
+        tempArray, width, height,
+        palette, config.transpart
+    );
+
+    TileMap newMap = createTileMap(
+        indexedImage, name, width, height,
+        4, palette, config.indivisualTileFlip
+    );
+
+    // Clear the previous data when reloading.
+    delete[] this->map.positions;
+    delete[] this->map.palette;
+
+    this->map = newMap;
+
+    this->paletteLoaded = true;
+    this->isActive = true;
+
+    delete[] generatedPalette;
+    delete[] indexedImage;
+    delete[] tempArray;
+
+    std::cout << "Tileset size: "
+        << this->map.tileset.tiles.size()
+        << "\n";
+}
 void Layer::split(int x, int y){
     isSplit = true;
     splitX = x;
@@ -429,4 +459,365 @@ const Pixel* Bitmap::exportPixels() const {
 
 int Bitmap::getPixelCount() const {
     return width * height;
+}
+
+
+void Layer::reloadLayer(const Centroid* palette) {
+    if (sourcePath.empty())
+        return;
+
+    loadLayer(
+        sourcePath,
+        role,
+        is8bpp,
+        postion,
+        priority,
+        palette
+    );
+}
+
+bool Layer::usesTransparency() const {
+    return config.transpart;
+}
+
+void Scene::updateSceneConfig(SceneConfig newConfig) {
+    this->config = newConfig;
+}
+
+void Scene::reloadPalette(ROLE role) {
+    if (!config.sharedPalette)
+        return;
+
+    if (role != ROLE::BG && role != ROLE::SPRITE)
+        return;
+
+    Layer* layers =
+        role == ROLE::SPRITE ? spriteLayers : bgLayers;
+
+    int layerCount =
+        role == ROLE::SPRITE ? spriteLayerSize : bgLayerSize;
+
+    Centroid*& globalPalette =
+        role == ROLE::SPRITE
+        ? globalSpritePalette
+        : globalBGPalette;
+
+    std::vector<Pixel> combinedPixels;
+
+    bool transparency = role == ROLE::SPRITE;
+
+    // Reload the original images.
+    for (int i = 0; i < layerCount; i++) {
+        if (!layers[i].isActive)
+            continue;
+
+        if (layers[i].usesTransparency() != transparency) {
+            std::cout << "Incompatible transparency settings\n";
+            return;
+        }
+
+        Bitmap bitmap;
+
+        if (!bitmap.loadBitmap(layers[i].sourcePath))
+            return;
+
+        if (bitmap.width % 8 != 0 ||
+            bitmap.height % 8 != 0)
+            return;
+
+        const Pixel* pixels = bitmap.exportPixels();
+
+        combinedPixels.insert(
+            combinedPixels.end(),
+            pixels,
+            pixels + bitmap.getPixelCount()
+        );
+    }
+
+    if (combinedPixels.empty() ||
+        combinedPixels.size() > INT_MAX)
+        return;
+
+    // Generate one palette using all the original pixels.
+    Centroid* newPalette = createCentroids(
+        combinedPixels.data(),
+        static_cast<int>(combinedPixels.size()),
+        1,
+        transparency
+    );
+
+    delete[] globalPalette;
+    globalPalette = newPalette;
+
+    // Regenerate each layer using the new palette.
+    for (int i = 0; i < layerCount; i++) {
+        if (!layers[i].isActive)
+            continue;
+
+        layers[i].reloadLayer(globalPalette);
+    }
+}
+
+GBA::GBA(){
+    SceneConfig config;
+    config.sharedPalette = true;
+    config.sharedTileSet = false;
+    scene.updateSceneConfig(config);
+
+}
+
+bool GBA::loadBackground(std::string path, int index){
+    return this->loadLayer(path,ROLE::BG,true,index, index);
+}
+
+bool GBA::loadSprite(std::string path, int index){
+    return this->loadLayer(path, ROLE::SPRITE, true, index, 0);
+}
+
+bool GBA::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
+    if (role != ROLE::BG &&
+        role != ROLE::SPRITE)
+        return false;
+
+    if (priority < 0 || priority > 3)
+        return false;
+
+    if (role == ROLE::BG) {
+        if (layerRefrence < 0 || layerRefrence >= 4)
+            return false;
+
+        scene.loadLayer(
+            path, role, is8bpp,
+            layerRefrence, priority
+        );
+    }
+    else {
+        scene.loadSpriteLayer(
+            path, role, is8bpp,
+            layerRefrence, priority
+        );
+    }
+
+    return true;
+}
+
+bool GBA::splitSprite(int index, int width, int height) {
+    if (!validSpriteSize(width, height))
+        return false;
+
+    return scene.splitSprite(index, width, height);
+}
+
+bool GBA::loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
+    if (role != ROLE::BITMAP)return false;
+    
+    return true;
+}
+
+bool GBA::validateScene() const {
+    int bgCount = scene.getLayerCount(ROLE::BG);
+    int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
+    int spriteCount = scene.getLayerCount(ROLE::SPRITE);
+
+    if (bgCount > 4 || bitmapCount > 1)
+        return false;
+
+    if (bgCount > 0 && bitmapCount > 0)
+        return false;
+
+    if (bgCount == 0 &&
+        bitmapCount == 0 &&
+        spriteCount == 0)
+        return false;
+
+    return true;
+}
+
+void GBA::generateData() {
+    data = GBAOutput{};
+
+    if (!validateScene())
+        return;
+
+    int selectedMode = modeCheck();
+
+    if (selectedMode == -1)
+        return;
+
+    // Sprite hardware output is not implemented yet.
+    if (scene.getLayerCount(ROLE::SPRITE) > 0) {
+        std::cout << "Sprite output not implemented\n";
+        return;
+    }
+
+    mode = selectedMode;
+
+    switch (mode) {
+    case 0: {
+        const Layer* bg = scene.getLayer(0, ROLE::BG);
+
+        if (!bg || scene.getLayerCount(ROLE::BG) != 1)
+            return;
+
+        // Prevent tiles from overlapping the tilemap.
+        if (bg->map.tileset.tiles.size() >
+            (TILEMAP_OFFSET - TILESET_OFFSET) / TILE_SIZE)
+            return;
+
+        data = scene.gbaData();
+        break;
+    }
+
+    case 3:
+        generateBitmapData();
+        break;
+    }
+}
+
+const GBAOutput& GBA::getData() const{
+    // TODO: insert return statement here
+    return data;
+}
+
+int GBA::modeCheck() {
+    int bgCount = scene.getLayerCount(ROLE::BG);
+    int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
+
+    if (bitmapCount > 1)
+        return -1;
+
+    if (bitmapCount > 0 && bgCount > 0)
+        return -1;
+
+    if (bitmapCount == 1)
+        return 3;
+
+    return 0;
+}
+
+
+bool Scene::loadBitmap(std::string path, int index) {
+    if (index < 0 || index >= bitmapLayerSize)
+        return false;
+
+    Bitmap& bitmap = bitmaps[index];
+
+    if (!bitmap.loadBitmap(path))
+        return false;
+
+    bitmap.isActive = true;
+
+    return true;
+}
+
+const Layer* Scene::getLayer(int index, ROLE role) const {
+    if (index < 0)
+        return nullptr;
+
+    if (role == ROLE::BG) {
+        if (index >= bgLayerSize)
+            return nullptr;
+
+        if (bgLayers[index].isActive)
+            return &bgLayers[index];
+    }
+
+    if (role == ROLE::SPRITE) {
+        if (index >= spriteLayerSize)
+            return nullptr;
+
+        if (spriteLayers[index].isActive)
+            return &spriteLayers[index];
+    }
+
+    return nullptr;
+}
+
+const Bitmap* Scene::getBitmap(int index) const {
+    if (index < 0 || index >= bitmapLayerSize)
+        return nullptr;
+
+    if (!bitmaps[index].isActive)
+        return nullptr;
+
+    return &bitmaps[index];
+}
+
+int Scene::getLayerCount(ROLE role) const {
+    int count = 0;
+
+    if (role == ROLE::BG) {
+        for (int i = 0; i < bgLayerSize; i++) {
+            if (bgLayers[i].isActive)
+                count++;
+        }
+    }
+
+    else if (role == ROLE::SPRITE) {
+        for (int i = 0; i < spriteLayerSize; i++) {
+            if (spriteLayers[i].isActive)
+                count++;
+        }
+    }
+
+    else if (role == ROLE::BITMAP) {
+        for (int i = 0; i < bitmapLayerSize; i++) {
+            if (bitmaps[i].isActive)
+                count++;
+        }
+    }
+
+    return count;
+}
+
+
+bool GBA::validSpriteSize(int width, int height) const {
+    // Square
+    if (width == height) {
+        return width == 8 ||
+            width == 16 ||
+            width == 32 ||
+            width == 64;
+    }
+
+    // Horizontal
+    if (width == 16 && height == 8)  return true;
+    if (width == 32 && height == 8)  return true;
+    if (width == 32 && height == 16) return true;
+    if (width == 64 && height == 32) return true;
+
+    // Vertical
+    if (width == 8 && height == 16) return true;
+    if (width == 8 && height == 32) return true;
+    if (width == 16 && height == 32) return true;
+    if (width == 32 && height == 64) return true;
+
+    return false;
+}
+
+
+void GBA::generateBitmapData() {
+    const Bitmap* bitmap = scene.getBitmap(0);
+
+    if (!bitmap)
+        return;
+
+    const Pixel* pixels = bitmap->exportPixels();
+
+    for (int i = 0; i < bitmap->getPixelCount(); i++) {
+        uint16_t color = bgr(pixels[i]);
+
+        data.vram[i * 2] = color & 0xFF;
+        data.vram[i * 2 + 1] = color >> 8;
+    }
+
+    // Mode 3 and BG2 enabled.
+    uint16_t dispcnt = 3 | (1 << 10);
+
+    data.registers[0x00] = dispcnt & 0xFF;
+    data.registers[0x01] = dispcnt >> 8;
+
+    // Identity affine matrix.
+    data.registers[0x21] = 1; // BG2PA = 0x0100
+    data.registers[0x27] = 1; // BG2PD = 0x0100
 }
