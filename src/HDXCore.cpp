@@ -558,7 +558,7 @@ void Scene::reloadPalette(ROLE role) {
     }
 }
 
-GBA::GBA(){
+GBASystem::GBASystem(){
     SceneConfig config;
     config.sharedPalette = true;
     config.sharedTileSet = false;
@@ -566,15 +566,15 @@ GBA::GBA(){
 
 }
 
-bool GBA::loadBackground(std::string path, int index){
+bool GBASystem::loadBackground(std::string path, int index){
     return this->loadLayer(path,ROLE::BG,true,index, index);
 }
 
-bool GBA::loadSprite(std::string path, int index){
+bool GBASystem::loadSprite(std::string path, int index){
     return this->loadLayer(path, ROLE::SPRITE, true, index, 0);
 }
 
-bool GBA::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
+bool GBASystem::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
     if (role != ROLE::BG &&
         role != ROLE::SPRITE)
         return false;
@@ -601,20 +601,20 @@ bool GBA::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence,
     return true;
 }
 
-bool GBA::splitSprite(int index, int width, int height) {
+bool GBASystem::splitSprite(int index, int width, int height) {
     if (!validSpriteSize(width, height))
         return false;
 
     return scene.splitSprite(index, width, height);
 }
 
-bool GBA::loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
+bool GBASystem::loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
     if (role != ROLE::BITMAP)return false;
     
     return true;
 }
 
-bool GBA::validateScene() const {
+bool GBASystem::validateScene() const {
     int bgCount = scene.getLayerCount(ROLE::BG);
     int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
     int spriteCount = scene.getLayerCount(ROLE::SPRITE);
@@ -633,7 +633,7 @@ bool GBA::validateScene() const {
     return true;
 }
 
-void GBA::generateData() {
+void GBASystem::generateData() {
     data = GBAOutput{};
 
     if (!validateScene())
@@ -674,12 +674,12 @@ void GBA::generateData() {
     }
 }
 
-const GBAOutput& GBA::getData() const{
+const GBAOutput& GBASystem::getData() const{
     // TODO: insert return statement here
     return data;
 }
 
-int GBA::modeCheck() {
+int GBASystem::modeCheck() {
     int bgCount = scene.getLayerCount(ROLE::BG);
     int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
 
@@ -771,7 +771,7 @@ int Scene::getLayerCount(ROLE role) const {
 }
 
 
-bool GBA::validSpriteSize(int width, int height) const {
+bool GBASystem::validSpriteSize(int width, int height) const {
     // Square
     if (width == height) {
         return width == 8 ||
@@ -796,7 +796,7 @@ bool GBA::validSpriteSize(int width, int height) const {
 }
 
 
-void GBA::generateBitmapData() {
+void GBASystem::generateBitmapData() {
     const Bitmap* bitmap = scene.getBitmap(0);
 
     if (!bitmap)

@@ -172,9 +172,9 @@ protected:
 	Scene scene;
 };
 
-class GBA : public System {
+class GBASystem : public System {
 public:
-	GBA();
+	GBASystem();
 
 
 	 bool loadBackground(
