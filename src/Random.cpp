@@ -11,12 +11,15 @@ int pick(int low, int high) {
     return std::uniform_int_distribution<int>(low, high)(rng);
 }
 
-void write16(uint8_t* dst, int value) {
-    dst[0] = value & 255;
-    dst[1] = value >> 8;
+Pixel randomColor() {
+    auto channel = []() {
+        int v = pick(0, 31);
+        return static_cast<uint8_t>((v << 3) | (v >> 2));
+    };
+    return {channel(), channel(), channel()};
 }
 
-bool saveReference(int width, int height, const std::vector<uint8_t>& rgb) {
+bool saveReference(int width, int height, const Pixel* pixels, int stride) {
     for (unsigned i = 1; ; ++i) {
         char name[32];
         std::snprintf(name, sizeof name, "random_%03u.png", i);
@@ -28,7 +31,7 @@ bool saveReference(int width, int height, const std::vector<uint8_t>& rgb) {
         auto write = [](void* stream, void* bytes, int size) {
             std::fwrite(bytes, 1, size, static_cast<FILE*>(stream));
         };
-        bool ok = stbi_write_png_to_func(write, file, width, height, 3, rgb.data(), width * 3)
+        bool ok = stbi_write_png_to_func(write, file, width, height, 4, pixels, stride * sizeof(Pixel))
                   && !std::ferror(file);
         if (std::fclose(file) == 0 && ok) return true;
         std::remove(name);
@@ -37,68 +40,91 @@ bool saveReference(int width, int height, const std::vector<uint8_t>& rgb) {
 }
 }
 
-bool GBASystem::random() {
+bool Scene::random() {
     const bool bitmap = pick(0, 1);
     return random(pick(1, bitmap ? 240 : 512), pick(1, bitmap ? 160 : 512), bitmap);
 }
 
-bool GBASystem::random(int width, int height, bool isBitmap) {
+bool Scene::random(int width, int height, bool isBitmap) {
     if (width < 1 || height < 1 || width > (isBitmap ? 240 : 512)
         || height > (isBitmap ? 160 : 512)) return false;
 
-    GBAOutput out{};
-    std::vector<uint8_t> rgb(width * height * 3);
-    auto pixel = [&](int x, int y, int color) {
-        for (int c = 0; c < 3; ++c) {
-            int v = (color >> (5 * c)) & 31;
-            rgb[(y * width + x) * 3 + c] = (v << 3) | (v >> 2);
-        }
-    };
-
+    // Pad only the tile storage. The reference PNG keeps the requested dimensions.
+    int stride = isBitmap ? width : (width + 7) & ~7;
+    int rows = isBitmap ? height : (height + 7) & ~7;
+    std::vector<Pixel> pixels(stride * rows);
+    Scene next;
     if (isBitmap) {
-        write16(out.registers, 3 | (1 << 10)); // Mode 3, BG2
-        out.registers[0x21] = out.registers[0x27] = 1;
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                int color = pick(0, 0x7fff);
-                write16(out.vram + 2 * (240 * y + x), color);
-                pixel(x, y, color);
-            }
-        }
+        for (auto& pixel : pixels) pixel = randomColor();
+        next.bitmaps[0].loadPixels(pixels.data(), width, height);
     } else {
-        const int blocksWide = width > 256 ? 2 : 1;
-        const int size = (width > 256) | ((height > 256) << 1);
-        write16(out.registers, 1 << 8); // Mode 0, BG0
-        write16(out.registers + 8, (size << 14) | (SCREEN_BASE_BLOCK << 8)
-                | (1 << 7) | (CHAR_BASE_BLOCK << 2));
+        Centroid palette[256]{};
+        for (int i = 1; i < 256; ++i) palette[i].pixel = randomColor();
 
-        uint16_t palette[256]{};
-        for (int i = 1; i < 256; ++i) {
-            palette[i] = pick(0, 0x7fff);
-            write16(out.paletteRam + 2 * i, palette[i]);
-        }
-        // Reserve tile zero for blank map entries. Reuse tiles before reaching the map.
-        constexpr int capacity = (TILEMAP_OFFSET - TILESET_OFFSET) / TILE_SIZE - 1;
-        const int count = std::min(capacity, ((width + 7) / 8) * ((height + 7) / 8));
-        auto tiles = out.vram + TILESET_OFFSET;
-        for (int i = TILE_SIZE; i < (count + 1) * TILE_SIZE; ++i)
-            tiles[i] = pick(1, 255);
-
-        for (int ty = 0; ty * 8 < height; ++ty) {
-            for (int tx = 0; tx * 8 < width; ++tx) {
-                int tile = pick(1, count);
-                int block = (ty / 32) * blocksWide + tx / 32;
-                int entry = block * 1024 + (ty % 32) * 32 + tx % 32;
-                write16(out.vram + TILEMAP_OFFSET + entry * 2, tile);
-                for (int y = 0; y < 8 && ty * 8 + y < height; ++y)
-                    for (int x = 0; x < 8 && tx * 8 + x < width; ++x)
-                        pixel(tx * 8 + x, ty * 8 + y, palette[tiles[tile * TILE_SIZE + y * 8 + x]]);
+        // Repeat random 8x8 patches so even a 512x512 image fits below the tilemap.
+        constexpr int capacity = (TILEMAP_OFFSET - TILESET_OFFSET) / TILE_SIZE;
+        int count = std::min(capacity, stride * rows / 64);
+        std::vector<Pixel> patches(count * 64);
+        for (auto& pixel : patches) pixel = palette[pick(1, 255)].pixel;
+        for (int y = 0; y < rows; y += 8) {
+            for (int x = 0; x < stride; x += 8) {
+                auto patch = patches.data() + 64 * pick(0, count - 1);
+                for (int row = 0; row < 8; ++row)
+                    std::copy_n(patch + row * 8, 8, pixels.data() + (y + row) * stride + x);
             }
+        }
+        next.bgLayers[0].loadPixels(pixels.data(), stride, rows, palette);
+        if (config.sharedPalette) {
+            next.globalBGPalette = new Centroid[256];
+            std::copy_n(palette, 256, next.globalBGPalette);
         }
     }
-    if (!saveReference(width, height, rgb)) return false;
-    data = out;
-    randomOutput = true;
-    mode = isBitmap ? 3 : 0;
+    if (!saveReference(width, height, pixels.data(), stride)) return false;
+
+    // Commit only after a successful export. next releases the previous scene.
+    std::swap(bgLayers, next.bgLayers);
+    std::swap(spriteLayers, next.spriteLayers);
+    std::swap(bitmaps, next.bitmaps);
+    std::swap(globalBGPalette, next.globalBGPalette);
+    std::swap(globalSpritePalette, next.globalSpritePalette);
+    return true;
+}
+
+void Layer::loadPixels(const Pixel* pixels, int width, int height, const Centroid* palette) {
+    // Generated colors already belong to the palette, so no quantization is needed.
+    uint8_t indices[32768]{};
+    for (int i = 1; i < 256; ++i) indices[bgr(palette[i].pixel)] = i;
+    std::vector<int> indexed(width * height);
+    for (int i = 0; i < width * height; ++i) indexed[i] = indices[bgr(pixels[i])];
+    auto replacement = createTileMap(indexed.data(), "random", width, height, 4,
+                                     palette, config.indivisualTileFlip);
+    delete[] map.positions;
+    delete[] map.palette;
+    map = std::move(replacement);
+    sourcePath.clear();
+    role = ROLE::BGHDA;
+    priority = postion = 0;
+    is8bpp = paletteLoaded = isActive = true;
+}
+
+void Bitmap::loadPixels(const Pixel* source, int w, int h) {
+    auto copy = new Pixel[w * h];
+    std::copy_n(source, w * h, copy);
+    delete[] pixels;
+    pixels = copy;
+    width = w;
+    height = h;
+    isActive = true;
+}
+
+bool GBASystem::random() {
+    if (!scene.random()) return false;
+    generateData();
+    return true;
+}
+
+bool GBASystem::random(int width, int height, bool isBitmap) {
+    if (!scene.random(width, height, isBitmap)) return false;
+    generateData();
     return true;
 }

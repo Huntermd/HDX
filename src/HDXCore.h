@@ -69,6 +69,10 @@ public:
 	bool is8bpp = true;
 	std::string sourcePath;
 
+private:
+	friend class Scene;
+	void loadPixels(const Pixel* pixels, int width, int height, const Centroid* palette);
+public:
 	void reloadLayer(const Centroid* palette = nullptr);
 	bool usesTransparency() const;
 
@@ -100,6 +104,10 @@ public:
 	Bitmap& operator=(const Bitmap&) = delete;
 
 	bool loadBitmap(const std::string& path);
+private:
+	friend class Scene;
+	void loadPixels(const Pixel* pixels, int width, int height);
+public:
 	const Pixel* exportPixels() const;
 	int getPixelCount() const;
 };
@@ -109,6 +117,9 @@ class Scene {
 public:
 	Scene();
 	~Scene();
+	// Replace the scene with one random background or bitmap and export a reference PNG.
+	bool random();
+	bool random(int width, int height, bool isBitmap = false);
 	SYSTEMSUPPORTED currentSystemSupport;
 	void loadLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
 	void loadSpriteLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
@@ -200,7 +211,6 @@ public:
 	const GBAOutput& getData() const;
 private:
 	GBAOutput data{};
-	bool randomOutput = false;
 	int modeCheck();
 	bool loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) override;
 	bool validSpriteSize(int width, int height) const;

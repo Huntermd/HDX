@@ -589,14 +589,12 @@ bool GBASystem::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRef
         if (layerRefrence < 0 || layerRefrence >= 4)
             return false;
 
-        randomOutput = false;
         scene.loadLayer(
             path, role, is8bpp,
             layerRefrence, priority
         );
     }
     else {
-        randomOutput = false;
         scene.loadSpriteLayer(
             path, role, is8bpp,
             layerRefrence, priority
@@ -620,7 +618,6 @@ bool GBASystem::loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRe
 }
 
 bool GBASystem::validateScene() const {
-    if (randomOutput) return true;
     int bgCount = scene.getLayerCount(ROLE::BGHDA);
     int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
     int spriteCount = scene.getLayerCount(ROLE::SPRITE);
@@ -640,7 +637,6 @@ bool GBASystem::validateScene() const {
 }
 
 void GBASystem::generateData() {
-    if (randomOutput) return; // Already encoded by random().
     data = GBAOutput{};
 
     if (!validateScene())
@@ -811,11 +807,13 @@ void GBASystem::generateBitmapData() {
 
     const Pixel* pixels = bitmap->exportPixels();
 
+    if (bitmap->width > 240 || bitmap->height > 160) return;
     for (int i = 0; i < bitmap->getPixelCount(); i++) {
         uint16_t color = bgr(pixels[i]);
 
-        data.vram[i * 2] = color & 0xFF;
-        data.vram[i * 2 + 1] = color >> 8;
+        int offset = 2 * ((i / bitmap->width) * 240 + i % bitmap->width);
+        data.vram[offset] = color & 0xFF;
+        data.vram[offset + 1] = color >> 8;
     }
 
     // Mode 3 and BG2 enabled.
