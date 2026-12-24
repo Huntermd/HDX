@@ -175,6 +175,10 @@ protected:
 class GBASystem : public System {
 public:
 	GBASystem();
+	// Generate hardware data immediately and save random_NNN.png in the working directory.
+	// Tiled: 1..512 per axis. Mode 3: up to 240x160. False on invalid size or write failure.
+	bool random();
+	bool random(int width, int height, bool isBitmap = false);
 
 
 	 bool loadBackground(
@@ -196,6 +200,7 @@ public:
 	const GBAOutput& getData() const;
 private:
 	GBAOutput data{};
+	bool randomOutput = false;
 	int modeCheck();
 	bool loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) override;
 	bool validSpriteSize(int width, int height) const;

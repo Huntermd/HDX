@@ -7,6 +7,7 @@ option(HDX_BUILD_DEV "Build HDX development executable" ON)
 # HDX static library
 add_library(HDX STATIC
     src/HDXCore.cpp
+    src/Random.cpp
     src/Tiles.cpp
     src/stb.cpp
 )
@@ -34,4 +35,11 @@ if(HDX_BUILD_DEV)
 
     # Add existing SDL configuration here.
 
+endif()
+option(HDX_BUILD_TESTS "Build HDX tests" OFF)
+if(HDX_BUILD_TESTS)
+    enable_testing()
+    add_executable(HDXRandomTest tests/RandomTest.cpp)
+    target_link_libraries(HDXRandomTest PRIVATE HDX::HDX)
+    add_test(NAME RandomImages COMMAND HDXRandomTest)
 endif()

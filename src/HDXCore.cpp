@@ -491,7 +491,7 @@ void Scene::reloadPalette(ROLE role) {
     if (!config.sharedPalette)
         return;
 
-    if (role != ROLE::BG && role != ROLE::SPRITE)
+    if (role != ROLE::BGHDA && role != ROLE::SPRITE)
         return;
 
     Layer* layers =
@@ -570,7 +570,7 @@ GBASystem::GBASystem(){
 }
 
 bool GBASystem::loadBackground(std::string path, int index){
-    return this->loadLayer(path,ROLE::BG,true,index, index);
+    return this->loadLayer(path,ROLE::BGHDA,true,index, index);
 }
 
 bool GBASystem::loadSprite(std::string path, int index){
@@ -578,23 +578,25 @@ bool GBASystem::loadSprite(std::string path, int index){
 }
 
 bool GBASystem::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority){
-    if (role != ROLE::BG &&
+    if (role != ROLE::BGHDA &&
         role != ROLE::SPRITE)
         return false;
 
     if (priority < 0 || priority > 3)
         return false;
 
-    if (role == ROLE::BG) {
+    if (role == ROLE::BGHDA) {
         if (layerRefrence < 0 || layerRefrence >= 4)
             return false;
 
+        randomOutput = false;
         scene.loadLayer(
             path, role, is8bpp,
             layerRefrence, priority
         );
     }
     else {
+        randomOutput = false;
         scene.loadSpriteLayer(
             path, role, is8bpp,
             layerRefrence, priority
@@ -618,7 +620,8 @@ bool GBASystem::loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRe
 }
 
 bool GBASystem::validateScene() const {
-    int bgCount = scene.getLayerCount(ROLE::BG);
+    if (randomOutput) return true;
+    int bgCount = scene.getLayerCount(ROLE::BGHDA);
     int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
     int spriteCount = scene.getLayerCount(ROLE::SPRITE);
 
@@ -637,6 +640,7 @@ bool GBASystem::validateScene() const {
 }
 
 void GBASystem::generateData() {
+    if (randomOutput) return; // Already encoded by random().
     data = GBAOutput{};
 
     if (!validateScene())
@@ -657,9 +661,9 @@ void GBASystem::generateData() {
 
     switch (mode) {
     case 0: {
-        const Layer* bg = scene.getLayer(0, ROLE::BG);
+        const Layer* bg = scene.getLayer(0, ROLE::BGHDA);
 
-        if (!bg || scene.getLayerCount(ROLE::BG) != 1)
+        if (!bg || scene.getLayerCount(ROLE::BGHDA) != 1)
             return;
 
         // Prevent tiles from overlapping the tilemap.
@@ -683,7 +687,7 @@ const GBAOutput& GBASystem::getData() const{
 }
 
 int GBASystem::modeCheck() {
-    int bgCount = scene.getLayerCount(ROLE::BG);
+    int bgCount = scene.getLayerCount(ROLE::BGHDA);
     int bitmapCount = scene.getLayerCount(ROLE::BITMAP);
 
     if (bitmapCount > 1)
@@ -717,7 +721,7 @@ const Layer* Scene::getLayer(int index, ROLE role) const {
     if (index < 0)
         return nullptr;
 
-    if (role == ROLE::BG) {
+    if (role == ROLE::BGHDA) {
         if (index >= bgLayerSize)
             return nullptr;
 
@@ -749,7 +753,7 @@ const Bitmap* Scene::getBitmap(int index) const {
 int Scene::getLayerCount(ROLE role) const {
     int count = 0;
 
-    if (role == ROLE::BG) {
+    if (role == ROLE::BGHDA) {
         for (int i = 0; i < bgLayerSize; i++) {
             if (bgLayers[i].isActive)
                 count++;
