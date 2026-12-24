@@ -1,4 +1,6 @@
 #include "Tiles.h"
+#include <cstring>
+#include <vector>
 #include <cmath>
 #include <cfloat>
 #include <cstdio>
@@ -217,7 +219,7 @@ TileMap createTileMap(
             //This was an idea for poteinally indexing or give the user the ability to interact with a given tile
             newTile.Name = "Tile_" + std::to_string(map.nextTileId);
             newTile.tileId = map.nextTileId;// Just to determine and preserve the order of the tiles
-            auto it = map.tileset.tiles.find(newTile); // to help us determine if the tileset contains the tile
+            decltype(map.tileset.tiles)::const_iterator it = map.tileset.tiles.find(newTile); // to help us determine if the tileset contains the tile
             bool hflip,vflip;
             
             /*

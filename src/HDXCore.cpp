@@ -1,4 +1,7 @@
 
+#include <algorithm>
+#include <vector>
+#include <climits>
 
 #include "HDXCore.h"
 

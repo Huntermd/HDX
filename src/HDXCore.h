@@ -17,7 +17,7 @@ enum SYSTEMSUPPORTED {
 	NONE,
 	GB,
 	GBC,
-	GBA,
+	GBASYSTEM,
 	NDS,
 	BOTH
 };
@@ -25,7 +25,7 @@ enum SYSTEMSUPPORTED {
 enum ROLE {
 	NOTHING,
 	SPRITE,
-	BG,
+	BGHDA,
 	WINDOW,
 	BITMAP
 };
