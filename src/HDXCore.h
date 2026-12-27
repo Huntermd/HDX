@@ -79,8 +79,8 @@ public:
 	void loadLayer(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority, const Centroid* palette = nullptr);
 	void split(int x, int y);
 	void updateLayerConfig(LayerConfig newConfig);
-	tilePositon* exportTileMap();
-	int getSpriteCount();
+	tilePositon* exportTileMap() const;
+	int getSpriteCount() const;
 private:
 	LayerConfig config;
 };
@@ -135,6 +135,7 @@ public:
 	const Bitmap* getBitmap(int index) const;
 
 	int getLayerCount(ROLE role) const;
+	int spriteCapacity() const { return spriteLayerSize; }
 private:
 	SceneConfig config;
 
@@ -208,6 +209,8 @@ public:
 	bool loadBitmap(std::string path, ROLE role, bool is8bpp, int layerRefrence, int priority) override;
 	bool validateScene() const override;
 	void generateData() override;
+	// Emit 1D 8bpp OBJ data. Copy getData() to customize X, Y and priority.
+	bool generateSpriteData();
 	const GBAOutput& getData() const;
 private:
 	GBAOutput data{};

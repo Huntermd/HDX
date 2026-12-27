@@ -1,5 +1,6 @@
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include <climits>
 
@@ -104,6 +105,7 @@ void Scene::loadSpriteLayer(std::string path, ROLE role, bool is8bpp, int layerR
 
     LayerConfig newConfig = { true, false, true };
 
+    currentLayer->isSplit = false;
     currentLayer->updateLayerConfig(newConfig);
 
     currentLayer->loadLayer(
@@ -355,7 +357,7 @@ void Layer::updateLayerConfig(LayerConfig newConfig){
     this->config = newConfig;
 }
 
-tilePositon* Layer::exportTileMap() {
+tilePositon* Layer::exportTileMap() const {
     if (!map.positions || map.width <= 0 || map.height <= 0)
         return nullptr;
 
@@ -417,7 +419,7 @@ tilePositon* Layer::exportTileMap() {
     return output;
 }
 
-int Layer::getSpriteCount(){
+int Layer::getSpriteCount() const {
     if (!isSplit)
         return 1;
 
@@ -595,6 +597,7 @@ bool GBASystem::loadLayer(std::string path, ROLE role, bool is8bpp, int layerRef
         );
     }
     else {
+        if (layerRefrence < 0 || layerRefrence >= scene.spriteCapacity()) return false;
         scene.loadSpriteLayer(
             path, role, is8bpp,
             layerRefrence, priority
@@ -647,16 +650,11 @@ void GBASystem::generateData() {
     if (selectedMode == -1)
         return;
 
-    // Sprite hardware output is not implemented yet.
-    if (scene.getLayerCount(ROLE::SPRITE) > 0) {
-        std::cout << "Sprite output not implemented\n";
-        return;
-    }
-
     mode = selectedMode;
 
     switch (mode) {
     case 0: {
+        if (!scene.getLayerCount(ROLE::BGHDA)) break;
         const Layer* bg = scene.getLayer(0, ROLE::BGHDA);
 
         if (!bg || scene.getLayerCount(ROLE::BGHDA) != 1)
@@ -675,6 +673,9 @@ void GBASystem::generateData() {
         generateBitmapData();
         break;
     }
+
+    if (scene.getLayerCount(ROLE::SPRITE) && !generateSpriteData())
+        std::cerr << "Invalid sprite dimensions or OBJ memory capacity exceeded\n";
 }
 
 const GBAOutput& GBASystem::getData() const{
@@ -774,30 +775,81 @@ int Scene::getLayerCount(ROLE role) const {
 }
 
 
-bool GBASystem::validSpriteSize(int width, int height) const {
-    // Square
-    if (width == height) {
-        return width == 8 ||
-            width == 16 ||
-            width == 32 ||
-            width == 64;
-    }
-
-    // Horizontal
-    if (width == 16 && height == 8)  return true;
-    if (width == 32 && height == 8)  return true;
-    if (width == 32 && height == 16) return true;
-    if (width == 64 && height == 32) return true;
-
-    // Vertical
-    if (width == 8 && height == 16) return true;
-    if (width == 8 && height == 32) return true;
-    if (width == 16 && height == 32) return true;
-    if (width == 32 && height == 64) return true;
-
-    return false;
+// Rows are ATTR0 shape, columns are ATTR1 size.
+static int spriteFormat(int width, int height) {
+    static constexpr int dimensions[3][4][2] = {
+        {{8,8}, {16,16}, {32,32}, {64,64}},
+        {{16,8}, {32,8}, {32,16}, {64,32}},
+        {{8,16}, {8,32}, {16,32}, {32,64}}
+    };
+    for (int shape = 0; shape < 3; ++shape)
+        for (int size = 0; size < 4; ++size)
+            if (dimensions[shape][size][0] == width && dimensions[shape][size][1] == height)
+                return shape * 4 + size;
+    return -1;
 }
 
+bool GBASystem::validSpriteSize(int width, int height) const {
+    return spriteFormat(width, height) >= 0;
+}
+
+bool GBASystem::generateSpriteData() {
+    if (!scene.getLayerCount(ROLE::SPRITE)) return false;
+    // Bitmap modes reserve the lower half of OBJ VRAM.
+    const int start = scene.getLayerCount(ROLE::BITMAP) ? 0x14000 : 0x10000;
+    int address = start;
+    int object = 0;
+    GBAOutput next = data;
+    std::fill_n(next.oam, sizeof next.oam, 0);
+    for (int i = 0; i < 128; ++i) next.oam[i * 8 + 1] = 2; // Disable unused objects.
+
+    for (int i = 0; i < scene.spriteCapacity(); ++i) {
+        const Layer* layer = scene.getLayer(i, ROLE::SPRITE);
+        if (!layer) continue;
+        const auto& map = layer->map;
+        const int w = layer->isSplit ? layer->splitX : map.width;
+        const int h = layer->isSplit ? layer->splitY : map.height;
+        const int format = spriteFormat(w, h);
+        const int count = layer->getSpriteCount();
+        if (format < 0 || count > 128 - object ||
+            count * w * h > int(sizeof next.vram) - address) return false;
+
+        // All sprite layers share the OBJ palette. Index zero is transparent.
+        if (object == 0) {
+            for (int j = 0; j < 256; ++j) {
+                uint16_t color = bgr(map.palette[j].pixel);
+                next.paletteRam[512 + j * 2] = color & 255;
+                next.paletteRam[513 + j * 2] = color >> 8;
+            }
+        }
+
+        std::unique_ptr<tilePositon[]> positions(layer->exportTileMap());
+        if (!positions) return false;
+        std::vector<const Tile*> tiles(map.tileset.tiles.size());
+        for (const auto& tile : map.tileset.tiles) tiles.at(tile.tileId) = &tile;
+        int pos = 0;
+        for (int n = 0; n < count; ++n, ++object) {
+            auto attr = next.oam + object * 8;
+            // X, Y and priority remain zero for the caller to set.
+            attr[1] = 0x20 | ((format / 4) << 6);
+            attr[3] = (format % 4) << 6;
+            const int tileNumber = (address - 0x10000) / 32;
+            attr[4] = tileNumber & 255;
+            attr[5] = tileNumber >> 8;
+
+            // OBJ has no tilemap. Expand duplicate tiles in sprite order.
+            for (int t = 0; t < w * h / 64; ++t) {
+                const Tile* tile = tiles.at(positions[pos++].tileNumber);
+                std::copy_n(tile->pixelsI, 64, next.vram + address);
+                address += 64;
+            }
+        }
+    }
+    next.registers[0] |= 0x40; // 1D OBJ mapping
+    next.registers[1] |= 0x10; // OBJ enable
+    data = next;
+    return true;
+}
 
 void GBASystem::generateBitmapData() {
     const Bitmap* bitmap = scene.getBitmap(0);
