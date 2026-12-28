@@ -120,6 +120,9 @@ public:
 	// Replace the scene with one random background or bitmap and export a reference PNG.
 	bool random();
 	bool random(int width, int height, bool isBitmap = false);
+	// Add or replace one OBJ layer without changing the background.
+	bool randomSprite(int index = 0);
+	bool randomSprite(int width, int height, int index = 0);
 	SYSTEMSUPPORTED currentSystemSupport;
 	void loadLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
 	void loadSpriteLayer(std::string path,ROLE role,bool is8bpp,int layerRefrence,int priority);
@@ -191,6 +194,9 @@ public:
 	// Tiled: 1..512 per axis. Mode 3: up to 240x160. False on invalid size or write failure.
 	bool random();
 	bool random(int width, int height, bool isBitmap = false);
+	// Add or replace one OBJ layer without changing the background.
+	bool randomSprite(int index = 0);
+	bool randomSprite(int width, int height, int index = 0);
 
 
 	 bool loadBackground(

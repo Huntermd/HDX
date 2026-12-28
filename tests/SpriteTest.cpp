@@ -56,6 +56,39 @@ int main() {
     check(out.registers[1] == 17 && out.oam[1017] == 32);
     check(out.oam[1020] == 248 && out.oam[1021] == 3);
     check(gba.splitSprite(0, 8, 8) && !gba.generateSpriteData()); // Over 128 objects.
+    GBASystem generated;
+    check(!generated.randomSprite(12, 8));
+    check(!generated.randomSprite(8, 8, -1));
+    check(generated.randomSprite(32, 16));
+    const auto& obj = generated.getData();
+    check(obj.oam[0] == 0 && obj.oam[1] == 0x60 && obj.oam[2] == 0 && obj.oam[3] == 128);
+    check(obj.oam[4] == 0 && obj.oam[5] == 0);
+    int w, h, channels;
+    auto png = stbi_load("random_sprite_001.png", &w, &h, &channels, 4);
+    check(png && w == 32 && h == 16);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const auto pixel = png + 4 * (y * w + x);
+            int tile = (y / 8) * (w / 8) + x / 8;
+            int ix = obj.vram[65536 + tile * 64 + y % 8 * 8 + x % 8];
+            check((ix == 0) == (pixel[3] == 0));
+            int addr = 512 + ix * 2;
+            if (ix) check(bgr({pixel[0], pixel[1], pixel[2]}) ==
+                          (obj.paletteRam[addr] | (obj.paletteRam[addr + 1] << 8)));
+        }
+    }
+    stbi_image_free(png);
+    check(generated.randomSprite(1));
+    check(generated.getScene().getLayerCount(ROLE::SPRITE) == 2);
+    check(generated.random(32, 32, true));
+    auto bg = obj.vram[0];
+    check(generated.randomSprite());
+    check(obj.vram[0] == bg && obj.oam[5] == 2 && obj.registers[1] == 20);
+    check(generated.random(32, 32));
+    check(generated.randomSprite(64, 64) && obj.registers[1] == 17);
+    Scene scene;
+    check(scene.randomSprite() && scene.getLayer(0, ROLE::SPRITE));
+    check(scene.randomSprite(8, 32, 2) && scene.getLayer(2, ROLE::SPRITE));
     fs::current_path(original);
     fs::remove_all(dir);
 }

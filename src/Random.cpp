@@ -1,3 +1,4 @@
+#include "SpriteFormat.h"
 #include "HDXCore.h"
 #include <algorithm>
 #include <cerrno>
@@ -19,10 +20,10 @@ Pixel randomColor() {
     return {channel(), channel(), channel()};
 }
 
-bool saveReference(int width, int height, const Pixel* pixels, int stride) {
+bool saveReference(int width, int height, const Pixel* pixels, int stride, const char* prefix = "random") {
     for (unsigned i = 1; ; ++i) {
         char name[32];
-        std::snprintf(name, sizeof name, "random_%03u.png", i);
+        std::snprintf(name, sizeof name, "%s_%03u.png", prefix, i);
         FILE* file = std::fopen(name, "wbx");
         if (!file) {
             if (errno == EEXIST) continue;
@@ -95,7 +96,7 @@ void Layer::loadPixels(const Pixel* pixels, int width, int height, const Centroi
     uint8_t indices[32768]{};
     for (int i = 1; i < 256; ++i) indices[bgr(palette[i].pixel)] = i;
     std::vector<int> indexed(width * height);
-    for (int i = 0; i < width * height; ++i) indexed[i] = indices[bgr(pixels[i])];
+    for (int i = 0; i < width * height; ++i) indexed[i] = pixels[i].A ? indices[bgr(pixels[i])] : 0;
     auto replacement = createTileMap(indexed.data(), "random", width, height, 4,
                                      palette, config.indivisualTileFlip);
     delete[] map.positions;
@@ -104,6 +105,7 @@ void Layer::loadPixels(const Pixel* pixels, int width, int height, const Centroi
     sourcePath.clear();
     role = ROLE::BGHDA;
     priority = postion = 0;
+    isSplit = false;
     is8bpp = paletteLoaded = isActive = true;
 }
 
@@ -127,4 +129,67 @@ bool GBASystem::random(int width, int height, bool isBitmap) {
     if (!scene.random(width, height, isBitmap)) return false;
     generateData();
     return true;
+}
+
+bool Scene::randomSprite(int index) {
+    const auto& size = objDimensions[pick(0, 2)][pick(0, 3)];
+    return randomSprite(size[0], size[1], index);
+}
+
+bool Scene::randomSprite(int width, int height, int index) {
+    if (index < 0 || index >= spriteCapacity() || spriteFormat(width, height) < 0)
+        return false;
+
+    // All active objects must fit in the same OAM and OBJ tile region.
+    int objects = 1;
+    int bytes = width * height;
+    for (int i = 0; i < spriteCapacity(); ++i) {
+        const Layer* other = getLayer(i, ROLE::SPRITE);
+        if (!other || i == index) continue;
+        objects += other->getSpriteCount();
+        bytes += other->map.width * other->map.height;
+    }
+    if (objects > 128 || bytes > (getLayerCount(ROLE::BITMAP) ? 16384 : 32768))
+        return false;
+
+    Centroid colors[256]{};
+    if (config.sharedPalette && globalSpritePalette) {
+        std::copy_n(globalSpritePalette, 256, colors);
+    } else {
+        colors[0].pixel = {0, 0, 0, 0};
+        for (int i = 1; i < 256; ++i) colors[i].pixel = randomColor();
+    }
+
+    std::vector<Pixel> pixels(width * height);
+    for (auto& pixel : pixels) {
+        pixel = colors[pick(1, 255)].pixel;
+        pixel.A = pick(0, 3) ? 255 : 0;
+    }
+    // Include both transparent and opaque samples even in the smallest sprite.
+    pixels.front().A = 0;
+    pixels.back().A = 255;
+    if (!saveReference(width, height, pixels.data(), width, "random_sprite")) return false;
+
+    auto& layer = spriteLayers[index];
+    layer.updateLayerConfig({true, false, true});
+    layer.loadPixels(pixels.data(), width, height, colors);
+    layer.role = ROLE::SPRITE;
+    layer.postion = index;
+    if (config.sharedPalette && !globalSpritePalette) {
+        globalSpritePalette = new Centroid[256];
+        std::copy_n(colors, 256, globalSpritePalette);
+    }
+    return true;
+}
+
+bool GBASystem::randomSprite(int index) {
+    if (!scene.randomSprite(index)) return false;
+    generateData();
+    return (data.registers[1] & 0x10) != 0;
+}
+
+bool GBASystem::randomSprite(int width, int height, int index) {
+    if (!scene.randomSprite(width, height, index)) return false;
+    generateData();
+    return (data.registers[1] & 0x10) != 0;
 }

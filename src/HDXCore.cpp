@@ -1,3 +1,4 @@
+#include "SpriteFormat.h"
 
 #include <algorithm>
 #include <memory>
@@ -774,20 +775,6 @@ int Scene::getLayerCount(ROLE role) const {
     return count;
 }
 
-
-// Rows are ATTR0 shape, columns are ATTR1 size.
-static int spriteFormat(int width, int height) {
-    static constexpr int dimensions[3][4][2] = {
-        {{8,8}, {16,16}, {32,32}, {64,64}},
-        {{16,8}, {32,8}, {32,16}, {64,32}},
-        {{8,16}, {8,32}, {16,32}, {32,64}}
-    };
-    for (int shape = 0; shape < 3; ++shape)
-        for (int size = 0; size < 4; ++size)
-            if (dimensions[shape][size][0] == width && dimensions[shape][size][1] == height)
-                return shape * 4 + size;
-    return -1;
-}
 
 bool GBASystem::validSpriteSize(int width, int height) const {
     return spriteFormat(width, height) >= 0;
