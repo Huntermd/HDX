@@ -3,6 +3,7 @@
 #include "stb_image.h"
 #include "Tiles.h"
 #include <iomanip>
+#include <vector>
 
 constexpr int CHAR_BASE_BLOCK = 0;
 constexpr int SCREEN_BASE_BLOCK = 28;
@@ -36,6 +37,13 @@ struct Background {
 	TileMap tilemap;
 	int backgroundNumber;
 	bool isActive;
+};
+
+struct RawImage {
+    std::vector<Pixel> pixels; // Row-major RGBA pixels.
+    int width = 0;
+    int height = 0;
+    int channels = 4;
 };
 
 struct GBAOutput {
