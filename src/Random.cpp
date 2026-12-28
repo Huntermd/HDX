@@ -83,12 +83,16 @@ bool Scene::random(int width, int height, bool isBitmap) {
     if (!saveReference(width, height, pixels.data(), stride)) return false;
 
     // Commit only after a successful export. next releases the previous scene.
+    replaceLayers(next);
+    return true;
+}
+
+void Scene::replaceLayers(Scene& next) {
     std::swap(bgLayers, next.bgLayers);
     std::swap(spriteLayers, next.spriteLayers);
     std::swap(bitmaps, next.bitmaps);
     std::swap(globalBGPalette, next.globalBGPalette);
     std::swap(globalSpritePalette, next.globalSpritePalette);
-    return true;
 }
 
 void Layer::loadPixels(const Pixel* pixels, int width, int height, const Centroid* palette) {

@@ -8,6 +8,7 @@ option(HDX_BUILD_DEV "Build HDX development executable" ON)
 add_library(HDX STATIC
     src/HDXCore.cpp
     src/Random.cpp
+    src/EncodedTiles.cpp
     src/Tiles.cpp
     src/stb.cpp
 )
@@ -45,4 +46,7 @@ if(HDX_BUILD_TESTS)
     add_executable(HDXSpriteTest tests/SpriteTest.cpp)
     target_link_libraries(HDXSpriteTest PRIVATE HDX::HDX)
     add_test(NAME SpriteData COMMAND HDXSpriteTest)
+    add_executable(HDXEncodedTest tests/EncodedTest.cpp)
+    target_link_libraries(HDXEncodedTest PRIVATE HDX::HDX)
+    add_test(NAME EncodedTiles COMMAND HDXEncodedTest)
 endif()

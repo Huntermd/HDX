@@ -121,6 +121,8 @@ public:
 };
 
 
+class EncodedTiles;
+
 class Scene {
 public:
 	Scene();
@@ -128,6 +130,7 @@ public:
 	// Replace the scene with one random background or bitmap and export a reference PNG.
 	bool random();
 	bool random(int width, int height, bool isBitmap = false);
+	bool encodedBackground(const EncodedTiles& tiles);
 	// Add or replace one OBJ layer without changing the background.
 	bool randomSprite(int index = 0);
 	bool randomSprite(int width, int height, int index = 0);
@@ -148,6 +151,7 @@ public:
 	int getLayerCount(ROLE role) const;
 	int spriteCapacity() const { return spriteLayerSize; }
 private:
+	void replaceLayers(Scene& next);
 	SceneConfig config;
 
 	Centroid* globalBGPalette = nullptr;
@@ -202,6 +206,7 @@ public:
 	// Tiled: 1..512 per axis. Mode 3: up to 240x160. False on invalid size or write failure.
 	bool random();
 	bool random(int width, int height, bool isBitmap = false);
+	bool encodedBackground(const EncodedTiles& tiles);
 	// Add or replace one OBJ layer without changing the background.
 	bool randomSprite(int index = 0);
 	bool randomSprite(int width, int height, int index = 0);
