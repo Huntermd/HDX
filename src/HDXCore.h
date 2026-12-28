@@ -122,6 +122,7 @@ public:
 
 
 class EncodedTiles;
+class EncodedSprites;
 
 class Scene {
 public:
@@ -131,6 +132,8 @@ public:
 	bool random();
 	bool random(int width, int height, bool isBitmap = false);
 	bool encodedBackground(const EncodedTiles& tiles);
+	// Replace the OBJ layers only. Layer order is OAM order.
+	bool encodedSprites(const EncodedSprites& sprites);
 	// Add or replace one OBJ layer without changing the background.
 	bool randomSprite(int index = 0);
 	bool randomSprite(int width, int height, int index = 0);
@@ -207,6 +210,8 @@ public:
 	bool random();
 	bool random(int width, int height, bool isBitmap = false);
 	bool encodedBackground(const EncodedTiles& tiles);
+	// Replace the OBJ layers only. Layer order is OAM order.
+	bool encodedSprites(const EncodedSprites& sprites);
 	// Add or replace one OBJ layer without changing the background.
 	bool randomSprite(int index = 0);
 	bool randomSprite(int width, int height, int index = 0);

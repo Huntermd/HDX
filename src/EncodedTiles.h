@@ -19,7 +19,18 @@ struct AlignmentResult {
 };
 
 // Logical IDs refer to source positions before tile packing or deduplication.
-class EncodedTiles {
+class PatternDictionary {
+protected:
+    using Pattern = std::array<uint8_t, 64>;
+    using Key = std::array<uint16_t, 8>;
+    struct Identity { int id = -1, flip = 0; };
+    std::map<Key, Identity> dictionary;
+    void insertPattern(const Pattern& pattern, int id);
+    static constexpr int columns = 240 - 7;
+    std::vector<Identity> scan(const uint16_t* framebuffer, const Pixel* colors) const;
+};
+
+class EncodedTiles : private PatternDictionary {
 public:
     static constexpr int count = 30 * 20;
     explicit EncodedTiles(uint32_t seed);
@@ -29,8 +40,27 @@ public:
     TileMatch match(const uint16_t* pixels, int stride, uint64_t visible = UINT64_MAX) const;
 private:
     friend class Scene;
-    using Key = std::array<uint16_t, 8>; // Eight packed rows of two-bit symbols.
-    struct Identity { int id, flip; };
-    std::map<Key, Identity> dictionary;
-    std::array<std::array<uint8_t, 64>, count> patterns;
+    std::array<Pattern, count> patterns;
+};
+
+struct SpriteLocation {
+    bool valid = false;
+    int x = 0, y = 0;
+    bool hflip = false, vflip = false;
+    int votes = 0, totalVotes = 0;
+};
+
+class EncodedSprites : private PatternDictionary {
+public:
+    explicit EncodedSprites(uint32_t seed) : seed(seed) {}
+    bool add(int width, int height);
+    // One result per added sprite. Coordinates are signed screen positions.
+    std::vector<SpriteLocation> findSprites(const uint16_t* framebuffer) const;
+private:
+    friend class Scene;
+    struct Shape { int width, height, first; };
+    struct Tile { int owner, x, y; Pattern pattern; };
+    uint32_t seed;
+    std::vector<Shape> shapes;
+    std::vector<Tile> tiles;
 };

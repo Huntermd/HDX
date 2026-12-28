@@ -43,4 +43,30 @@ int main() {
     a = tiles.findAlignment(shifted.data());
     if (a.valid || a.votes != 4 || a.runnerUp != 4)
         throw std::runtime_error("Ambiguous alignment accepted");
+
+    EncodedSprites sprites(9876);
+    if (sprites.add(12, 8) || !sprites.add(16, 8) || !sprites.add(8, 8) ||
+        !gba.encodedSprites(sprites)) throw std::runtime_error("Sprite generation failed");
+    if (sprites.findSprites(frame.data())[0].valid)
+        throw std::runtime_error("Background matched a sprite");
+    auto draw = [&](int x) {
+        // Draw the first sprite mirrored, leaving the second sprite hidden.
+        for (int y = 0; y < 8; ++y) {
+            for (int col = 0; col < 16; ++col) {
+                int u = 15 - col;
+                int ix = data.vram[65536 + (u / 8) * 64 + y * 8 + u % 8];
+                int addr = 512 + 2 * ix;
+                frame[(17 + y) * 240 + x + col] =
+                    data.paletteRam[addr] | (data.paletteRam[addr + 1] << 8);
+            }
+        }
+    };
+    draw(13);
+    auto found = sprites.findSprites(frame.data());
+    if (!found[0].valid || found[0].x != 13 || found[0].y != 17 ||
+        !found[0].hflip || found[0].vflip || found[0].votes != 2 || found[1].valid)
+        throw std::runtime_error("Incorrect sprite detection");
+    draw(80);
+    if (sprites.findSprites(frame.data())[0].valid)
+        throw std::runtime_error("Conflicting sprite positions accepted");
 }

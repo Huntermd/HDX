@@ -1,3 +1,5 @@
+#include "SpriteFormat.h"
+#include <tuple>
 #include "EncodedTiles.h"
 #include <algorithm>
 #include <random>
@@ -11,14 +13,16 @@ EncodedTiles::EncodedTiles(uint32_t seed) {
     for (auto& pattern : patterns)
         for (auto& pixel : pattern) pixel = rng() & 3;
 
-    for (int id = 0; id < count; ++id) {
-        for (int flip : {0, 7, 56, 63}) {
-            Key key{};
-            for (int i = 0; i < 64; ++i)
-                key[i / 8] |= patterns[id][i ^ flip] << (2 * (i % 8));
-            auto entry = dictionary.emplace(key, Identity{id, flip});
-            if (!entry.second) entry.first->second.id = -1; // Ambiguous
-        }
+    for (int id = 0; id < count; ++id) insertPattern(patterns[id], id);
+}
+
+void PatternDictionary::insertPattern(const Pattern& pattern, int id) {
+    for (int flip : {0, 7, 56, 63}) {
+        Key key{};
+        for (int i = 0; i < 64; ++i)
+            key[i / 8] |= pattern[i ^ flip] << (2 * (i % 8));
+        auto entry = dictionary.emplace(key, Identity{id, flip});
+        if (!entry.second) entry.first->second.id = -1;
     }
 }
 
@@ -75,15 +79,12 @@ bool GBASystem::encodedBackground(const EncodedTiles& tiles) {
     return (data.registers[1] & 1) != 0;
 }
 
-AlignmentResult EncodedTiles::findAlignment(const uint16_t* framebuffer) const {
-    AlignmentResult result;
-    if (!framebuffer) return result;
-
+std::vector<PatternDictionary::Identity> PatternDictionary::scan(
+    const uint16_t* framebuffer, const Pixel* palette) const {
     // Pack every horizontal eight-pixel window once. A fifth color invalidates it.
-    constexpr int columns = 240 - 7;
     std::vector<int> rows(columns * 160);
     uint16_t colors[4];
-    for (int i = 0; i < 4; ++i) colors[i] = bgr(symbols[i]);
+    for (int i = 0; i < 4; ++i) colors[i] = bgr(palette[i]);
     for (int y = 0; y < 160; ++y) {
         int valid = 0;
         uint16_t row = 0;
@@ -107,12 +108,24 @@ AlignmentResult EncodedTiles::findAlignment(const uint16_t* framebuffer) const {
         return it == dictionary.end() ? Identity{-1, 0} : it->second;
     };
 
+    std::vector<Identity> hits(columns * 153);
+    for (int y = 0; y <= 152; ++y)
+        for (int x = 0; x < columns; ++x)
+            hits[y * columns + x] = identify(x, y);
+    return hits;
+}
+
+AlignmentResult EncodedTiles::findAlignment(const uint16_t* framebuffer) const {
+    AlignmentResult result;
+    if (!framebuffer) return result;
+
+    const auto hits = scan(framebuffer, symbols);
     // Scanning every origin covers all 64 phases. Tile zero also fills the
     // unused map cells, so it cannot independently establish translation.
     std::map<int, int> votes;
     for (int y = 0; y <= 152; ++y) {
         for (int x = 0; x <= 232; ++x) {
-            const int id = identify(x, y).id;
+            const int id = hits[y * columns + x].id;
             if (id <= 0) continue;
             const int sx = (8 * (id % 30) + 256 - x) % 256;
             const int sy = (8 * (id / 30) + 256 - y) % 256;
@@ -139,7 +152,7 @@ AlignmentResult EncodedTiles::findAlignment(const uint16_t* framebuffer) const {
     result.gridY = (256 - result.scrollY) % 8;
     for (int y = result.gridY; y <= 152; y += 8) {
         for (int x = result.gridX; x <= 232; x += 8) {
-            auto found = identify(x, y);
+            auto found = hits[y * columns + x];
             int tx = ((x + result.scrollX) % 256) / 8;
             int ty = ((y + result.scrollY) % 256) / 8;
             int expected = tx < 30 && ty < 20 ? ty * 30 + tx : 0;
@@ -151,4 +164,91 @@ AlignmentResult EncodedTiles::findAlignment(const uint16_t* framebuffer) const {
         }
     }
     return result;
+}
+
+static constexpr Pixel objSymbols[] = {
+    {255, 255, 255}, {255, 0, 255}, {0, 255, 255}, {66, 16, 99}
+};
+
+bool EncodedSprites::add(int width, int height) {
+    if (spriteFormat(width, height) < 0 || shapes.size() >= 10 ||
+        tiles.size() + width * height / 64 > 512) return false;
+    const int owner = static_cast<int>(shapes.size());
+    shapes.push_back({width, height, static_cast<int>(tiles.size())});
+    std::mt19937 rng(seed + owner);
+    for (int y = 0; y < height; y += 8) {
+        for (int x = 0; x < width; x += 8) {
+            Tile tile{owner, x, y, {}};
+            for (auto& pixel : tile.pattern) pixel = rng() & 3;
+            insertPattern(tile.pattern, static_cast<int>(tiles.size()));
+            tiles.push_back(tile);
+        }
+    }
+    return true;
+}
+
+bool Scene::encodedSprites(const EncodedSprites& sprites) {
+    if (sprites.shapes.empty() || sprites.shapes.size() > size_t(spriteCapacity()) ||
+        (getLayerCount(ROLE::BITMAP) && sprites.tiles.size() > 256)) return false;
+    Centroid palette[256]{};
+    palette[0].pixel.A = 0;
+    for (int i = 0; i < 4; ++i) palette[i + 1].pixel = objSymbols[i];
+    Scene next;
+    int index = 0;
+    for (auto shape : sprites.shapes) {
+        std::vector<Pixel> pixels(shape.width * shape.height);
+        for (int n = 0; n < shape.width * shape.height / 64; ++n) {
+            const auto& tile = sprites.tiles[shape.first + n];
+            for (int i = 0; i < 64; ++i)
+                pixels[(tile.y + i / 8) * shape.width + tile.x + i % 8] = objSymbols[tile.pattern[i]];
+        }
+        auto& layer = next.spriteLayers[index];
+        layer.updateLayerConfig({true, false, true});
+        layer.loadPixels(pixels.data(), shape.width, shape.height, palette);
+        layer.role = ROLE::SPRITE;
+        layer.postion = index++;
+    }
+    if (config.sharedPalette) {
+        next.globalSpritePalette = new Centroid[256];
+        std::copy_n(palette, 256, next.globalSpritePalette);
+    }
+    std::swap(spriteLayers, next.spriteLayers);
+    std::swap(globalSpritePalette, next.globalSpritePalette);
+    return true;
+}
+
+bool GBASystem::encodedSprites(const EncodedSprites& sprites) {
+    if (!scene.encodedSprites(sprites)) return false;
+    generateData();
+    return (data.registers[1] & 0x10) != 0;
+}
+
+std::vector<SpriteLocation> EncodedSprites::findSprites(const uint16_t* framebuffer) const {
+    std::vector<SpriteLocation> results(shapes.size());
+    if (!framebuffer) return results;
+    auto hits = scan(framebuffer, objSymbols);
+    using Pose = std::tuple<int, int, int>;
+    std::vector<std::map<Pose, int>> votes(shapes.size());
+    for (int y = 0; y <= 152; ++y) {
+        for (int x = 0; x < columns; ++x) {
+            auto hit = hits[y * columns + x];
+            if (hit.id < 0) continue;
+            const auto& tile = tiles[hit.id];
+            auto shape = shapes[tile.owner];
+            int dx = (hit.flip & 7) ? shape.width - 8 - tile.x : tile.x;
+            int dy = (hit.flip & 56) ? shape.height - 8 - tile.y : tile.y;
+            int n = ++votes[tile.owner][{x - dx, y - dy, hit.flip}];
+            auto& r = results[tile.owner];
+            ++r.totalVotes;
+            if (n > r.votes) {
+                r.votes = n;
+                r.x = x - dx;
+                r.y = y - dy;
+                r.hflip = hit.flip & 7;
+                r.vflip = hit.flip & 56;
+            }
+        }
+    }
+    for (auto& r : results) r.valid = r.votes * 2 > r.totalVotes;
+    return results;
 }
